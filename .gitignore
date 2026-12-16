@@ -40,3 +40,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# datos de compras: el Excel real y sus derivados nunca se versionan
+*.xlsx
+*.xls
+*.csv
+/data/
+
+# estado local de la CLI de Supabase
+supabase/.temp/
+supabase/.branches/
