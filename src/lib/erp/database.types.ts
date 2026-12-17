@@ -894,7 +894,7 @@ export type Database = {
           title: string;
           grouping_reason: string;
           category_id: string | null;
-          unit: string;
+          unit: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -906,7 +906,7 @@ export type Database = {
           title: string;
           grouping_reason: string;
           category_id?: string | null;
-          unit: string;
+          unit?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -918,7 +918,7 @@ export type Database = {
           title?: string;
           grouping_reason?: string;
           category_id?: string | null;
-          unit?: string;
+          unit?: string | null;
           created_at?: string;
           updated_at?: string;
         };

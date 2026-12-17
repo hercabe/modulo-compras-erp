@@ -50,18 +50,18 @@ Antes de cada clase:
 
 ## 3. Filtrar y aprobar una agrupación (Agente 3)
 
-**Contexto (3').** Consolidar necesidades compatibles mejora el poder de compra, pero no todo se puede juntar (especificación, unidad, destino, fecha).
+**Contexto (3').** Consolidar necesidades del mismo rubro de compra (lo que suele vender un mismo proveedor) mejora el poder de compra, pero no todo conviene juntarlo (urgencias, fechas lejanas, destinos, bienes con servicios).
 
 **Ejecución (7').**
 1. `/agentes/planificacion`: filtrar por solicitante, área o rango de fechas requeridas (p. ej. hasta 30 días).
-2. "Proponer agrupación (Agente 3)". Primero se calculan grupos técnicamente compatibles en forma determinística; la IA solo propone dentro de esos límites (lo que no respete la compatibilidad se descarta y se informa).
+2. "Proponer agrupación (Agente 3)". La IA agrupa por rubro de compra con su conocimiento del mercado (p. ej. cajas, film y pallets → embalaje), usando el rubro del catálogo como pista. Las reglas fijas se validan después (2 o más necesidades, fechas dentro de 21 días, sin mezclar bienes y servicios); lo que no las cumple se descarta y se informa. En modo offline se agrupa solo por rubro del catálogo.
 
 **Revisión (6').**
 - Revisar cada grupo: necesidades incluidas, cantidades y justificación.
 - "Ajustar" una cantidad; "Aprobar plan" o "Rechazar". La aprobación reserva cantidades: dos planes no pueden reservar la misma necesidad.
-- "Convertir grupo en RFQ".
+- "Convertir grupo en RFQ": un renglón por artículo (las necesidades del mismo artículo se suman) y se invita, por el grupo completo, a los proveedores aprobados en el Agente 1 para alguna necesidad del grupo. Si todavía no hay ninguno, el RFQ queda en borrador: aprobar en el Agente 1 y usar "Sumar proveedores aprobados".
 
-**Discusión (4').** ¿Qué criterios de compatibilidad faltan? ¿Cuándo conviene **no** agrupar (urgencias, destinos distintos)?
+**Discusión (4').** ¿La IA juntó bien los rubros (¿lo vendería el mismo proveedor?)? ¿Cuándo conviene **no** agrupar (urgencias, destinos distintos)?
 
 ---
 

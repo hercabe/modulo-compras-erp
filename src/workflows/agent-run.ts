@@ -12,7 +12,7 @@ import {
   SOURCING_PROMPT_VERSION, SOURCING_SYSTEM, corpusFromTranscript, extractCandidates, offlineCandidates,
   researchMessages, verifyCandidates, type RequisitionSnapshot,
 } from "@/lib/agents/sourcing";
-import { PLANNING_PROMPT_VERSION, compatibleClusters, proposePlanOffline, proposePlanWithAi, type PlanningExtra, type PlanningLine } from "@/lib/agents/planning";
+import { PLANNING_PROMPT_VERSION, prepareNeeds, proposePlanOffline, proposePlanWithAi, type ItemCategories, type PlanningCategory, type PlanningExtra, type PlanningLine } from "@/lib/agents/planning";
 import { MAIL_PROMPT_VERSION, draftFollowUp, draftRfqEmails, type FollowUpLine } from "@/lib/agents/mail";
 import { COMPARISON_PROMPT_VERSION, commentOffline, commentWithAi, type ComparisonRow } from "@/lib/agents/comparison";
 import type { AgentName } from "@/lib/erp/contracts";
@@ -284,13 +284,20 @@ async function planningStep(runId: string, worker: string, offline: boolean) {
       const req = r as unknown as { id: string; destination: string | null; priority: string; requester: { full_name: string } | null; area: { name: string } | null };
       extra[req.id] = { destination: req.destination, priority: req.priority, requester: req.requester?.full_name ?? "", area: req.area?.name ?? "" };
     }
-    const clusters = compatibleClusters(lines, extra);
-    await event(runId, worker, "step_finished", "compatibility",
-      `${lines.length} necesidades disponibles en ${clusters.length} grupos técnicamente compatibles`, { prompt_version: PLANNING_PROMPT_VERSION });
+    const itemIds = [...new Set(lines.map((l) => l.catalog_item_id).filter((x): x is string => !!x))];
+    const [{ data: cats }, { data: items }] = await Promise.all([
+      db.from("pwa_erp_categories").select("id, code, name, kind").eq("scenario_id", ctx.scenarioId).order("code"),
+      db.from("pwa_erp_catalog_items").select("id, category_id").in("id", itemIds.length ? itemIds : ["00000000-0000-0000-0000-000000000000"]),
+    ]);
+    const categories: PlanningCategory[] = cats ?? [];
+    const itemCats: ItemCategories = Object.fromEntries((items ?? []).map((i) => [i.id, i.category_id]));
+    const needs = prepareNeeds(lines, extra, itemCats, categories);
+    await event(runId, worker, "step_finished", "needs",
+      `${needs.length} necesidades disponibles (${needs.filter((n) => n.category).length} con rubro de catálogo)`, { prompt_version: PLANNING_PROMPT_VERSION });
     const t0 = Date.now();
-    const result = offline ? proposePlanOffline(clusters) : await proposePlanWithAi(clusters);
+    const result = offline ? proposePlanOffline(needs, categories) : await proposePlanWithAi(needs, categories);
     await event(runId, worker, "step_finished", "propose",
-      `${result.stats.groups} agrupaciones propuestas (${result.stats.discarded} descartadas por no respetar la compatibilidad)`, { ...result.stats }, Date.now() - t0);
+      `${result.stats.groups} agrupaciones por rubro propuestas (${result.stats.discarded} descartadas por las reglas: mínimo 2 necesidades, ventana de fechas, sin mezclar bienes y servicios)`, { ...result.stats }, Date.now() - t0);
     const { data, error } = await db.rpc("pwa_erp_publish_purchase_plan", { p_run_id: runId, p_worker: worker, p_plan: result.payload as unknown as Json });
     if (error) throw error;
     await completeOk(runId, worker, data as { status: string }, offline ? "offline" : "real");

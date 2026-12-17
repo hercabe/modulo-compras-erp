@@ -44,7 +44,7 @@ async function Content() {
           <label className="text-xs text-slate-600">Requerido desde<input type="date" name="required_from" className={inputClass} /></label>
           <label className="text-xs text-slate-600">Requerido hasta<input type="date" name="required_to" className={inputClass} /></label>
         </ActionForm>
-        <p className="mt-2 text-xs text-slate-500">Primero se calcula la compatibilidad determinística (mismo artículo o descripción, especificaciones, unidad y destino; ventana de fechas); la IA solo agrupa dentro de cada conjunto compatible y explica. Nunca se mezclan unidades ni especificaciones, ni se posterga una necesidad urgente: la fecha del grupo es la más temprana. Beneficio cualitativo, sin ahorros inventados.</p>
+        <p className="mt-2 text-xs text-slate-500">La IA agrupa por rubro de compra: junta los artículos que suele vender un mismo proveedor (el rubro del catálogo es una pista; las descripciones libres las clasifica ella) para pedirlos en un solo RFQ. No mira proveedores aprobados. Reglas fijas: 2 o más necesidades por grupo, fechas dentro de 21 días, sin mezclar bienes y servicios ni postergar urgencias (la fecha del grupo es la más temprana). Beneficio cualitativo, sin ahorros inventados. Al convertir en RFQ, cada artículo es un renglón y se invita a los proveedores aprobados en el Agente 1 para alguna necesidad del grupo.</p>
       </Card>
       {runs?.[0] ? <Card title="Última propuesta"><RunProgress runId={runs[0].id} /></Card> : null}
       {(plans ?? []).length ? (plans ?? []).map((p) => (
@@ -56,7 +56,7 @@ async function Content() {
             const earliest = gl.map((l) => av.get(l.requisition_line_id)?.required_date).filter(Boolean).sort()[0];
             return (
               <div key={g.id} className="mb-4 rounded border border-slate-200 p-3">
-                <p className="text-sm font-medium">Grupo {g.group_no} · {g.title} <span className="text-xs text-slate-500">({g.unit}) · fecha límite {fmtDate(earliest)}</span></p>
+                <p className="text-sm font-medium">Grupo {g.group_no} · {g.title} <span className="text-xs text-slate-500">{g.unit ? `(${g.unit}) · ` : ""}fecha límite {fmtDate(earliest)}</span></p>
                 <pre className="mt-1 whitespace-pre-wrap font-sans text-xs text-slate-700">{g.grouping_reason}</pre>
                 <Table head={["Requisición", "Renglón", "Descripción", "Fecha req.", "Cantidad en grupo", "Disponible", ...(p.status === "proposed" ? ["Ajuste"] : [])]} dense>
                   {gl.map((l) => {
@@ -105,7 +105,7 @@ async function Content() {
 export default function Page() {
   return (
     <>
-      <PageHeader title="Agente 3 · Planificación de compras" subtitle="Agrupa necesidades compatibles para cotizar juntas. El docente aprueba, rechaza o ajusta; aprobar reserva cantidades." />
+      <PageHeader title="Agente 3 · Planificación de compras" subtitle="Agrupa necesidades por rubro para cotizarlas juntas al mismo proveedor. El docente aprueba, rechaza o ajusta; aprobar reserva cantidades." />
       <AgentChat agent="planificacion" title="Chat · Agente 3" />
       <Dynamic><Content /></Dynamic>
     </>

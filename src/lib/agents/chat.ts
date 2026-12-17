@@ -637,7 +637,7 @@ const TOOL_MAP = new Map(TOOLS.map((t) => [t.def.name, t]));
 const FOCUS: Record<AgentKey, string> = {
   proveedores: "Estás en la página del Agente 1 · Búsqueda de proveedores: requisiciones pendientes, proveedores candidatos por renglón, aprobación o rechazo de candidatos.",
   cotizaciones: "Estás en la página del Agente 2 · Pedidos de cotización (RFQ): crear el RFQ de una requisición lista, actualizar invitados, redactar un correo por proveedor, marcar envío simulado.",
-  planificacion: "Estás en la página del Agente 3 · Planificación: agrupar necesidades disponibles en planes de compra, aprobar o rechazar planes.",
+  planificacion: "Estás en la página del Agente 3 · Planificación: agrupar necesidades disponibles por rubro de compra (artículos que suele vender un mismo proveedor) en planes de compra, aprobar o rechazar planes. La agrupación no depende de proveedores aprobados; al convertir un grupo en RFQ se invita a los aprobados en el Agente 1 para alguna necesidad del grupo.",
   entregas: "Estás en la página del Agente 4 · Seguimiento de entregas: renglones de OC con saldo pendiente o atrasados y reclamos por proveedor.",
   comparativas: "Estás en la página del Agente 5 · Comparativas: matriz por renglón y proveedor de RFQ vencidos, ofertas tardías y comentario de la IA.",
 };

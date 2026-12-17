@@ -322,3 +322,85 @@ describe("planificación: aprobaciones concurrentes", () => {
     });
   });
 });
+
+describe("planificación por rubro: RFQ desde un grupo", () => {
+  const AVAILABLE = `select v.requisition_line_id, v.requisition_id, v.unit, v.available from pwa_erp_v_requisition_line_availability v
+     where v.scenario_id = $1 and v.available > 0 and v.line_status = 'active'
+       and v.requisition_status in ('submitted','in_sourcing','ready_for_rfq','partially_ordered')`;
+  const APPROVED = `select cl.id from pwa_erp_sourcing_candidate_lines cl
+      join pwa_erp_sourcing_candidates c on c.id = cl.candidate_id and c.is_current
+      join pwa_erp_requisition_lines l on l.id = cl.requisition_line_id
+     where c.supplier_id = $1 and cl.requisition_line_id = $2 and cl.approval_status = 'approved'
+       and cl.approved_requirements_version = l.requirements_version`;
+
+  test("un proveedor aprobado para una sola necesidad se invita al grupo completo (unidades distintas)", async () => {
+    // A: necesidad con un proveedor aprobado. B: otra requisición, sin aprobación de ese proveedor.
+    const { a, b, supplier } = await owner(async (c) => {
+      const rows = (await c.query(AVAILABLE, [scenarioId])).rows;
+      for (const a of rows) {
+        const s = await one(c, `select c.supplier_id from pwa_erp_sourcing_candidate_lines cl
+            join pwa_erp_sourcing_candidates c on c.id = cl.candidate_id and c.is_current
+            join pwa_erp_requisition_lines l on l.id = cl.requisition_line_id
+            join pwa_erp_suppliers s on s.id = c.supplier_id and s.origin <> 'historical_code_only' and s.status <> 'inactive'
+           where cl.requisition_line_id = $1 and cl.approval_status = 'approved'
+             and cl.approved_requirements_version = l.requirements_version limit 1`, [a.requisition_line_id]);
+        if (!s) continue;
+        for (const b of rows) {
+          if (b.requisition_id === a.requisition_id || b.unit === a.unit) continue;
+          if (!(await c.query(APPROVED, [s.supplier_id, b.requisition_line_id])).rowCount) return { a, b, supplier: s.supplier_id };
+        }
+      }
+      return {};
+    });
+    assert.ok(a && b && supplier, "el seed debe tener una necesidad aprobada y otra de distinta unidad sin aprobar");
+
+    const run = await owner(async (c) => (await one(c, "select pwa_erp_request_purchase_plan($1, '{}'::jsonb, 'rubro-1') r", [scenarioId])).r.run_id);
+    const planId = await svc(async (c) => {
+      assert.equal((await one(c, "select pwa_erp_claim_agent_run_by_id($1, 'w-rubro') r", [run])).r.claimed, true);
+      const plan = { rationale: "prueba", groups: [{ title: "Rubro mixto", grouping_reason: "mismo proveedor típico", unit: null,
+        lines: [a, b].map((l) => ({ requisition_line_id: l.requisition_line_id, quantity: String(l.available) })) }] };
+      const res = (await one(c, "select pwa_erp_publish_purchase_plan($1, 'w-rubro', $2::jsonb) r", [run, JSON.stringify(plan)])).r;
+      assert.equal(res.status, "waiting_review", JSON.stringify(res));
+      return res.purchase_plan_id;
+    });
+
+    await owner(async (c) => {
+      const v = (await one(c, "select version from pwa_erp_purchase_plans where id = $1", [planId])).version;
+      await c.query("select pwa_erp_approve_purchase_plan($1, $2)", [planId, v]);
+      const group = await one(c, "select id, unit from pwa_erp_plan_groups where plan_id = $1", [planId]);
+      assert.equal(group.unit, null);
+      const deadline = "2026-03-20T15:00:00Z"; // posterior a la fecha de negocio del seed (DEMO_DATE)
+      const payload = (invitations) => JSON.stringify({
+        subject: "RFQ rubro", deadline_at: deadline, plan_group_id: group.id,
+        lines: [a, b].map((l) => ({ sources: [{ requisition_line_id: l.requisition_line_id, quantity: String(l.available) }] })),
+        invitations,
+      });
+
+      // Un proveedor sin aprobación para ninguna necesidad del grupo no entra como plan_group.
+      const stranger = await one(c, `select s.id from pwa_erp_suppliers s where s.scenario_id = $1 and s.origin <> 'historical_code_only'
+          and not exists (select 1 from pwa_erp_sourcing_candidates sc join pwa_erp_sourcing_candidate_lines cl on cl.candidate_id = sc.id
+                           where sc.supplier_id = s.id and cl.requisition_line_id in ($2, $3) and cl.approval_status = 'approved') limit 1`,
+        [scenarioId, a.requisition_line_id, b.requisition_line_id]);
+      if (stranger) {
+        await c.query("savepoint stranger");
+        await expectError(c.query("select pwa_erp_create_rfq($1, $2::jsonb, 'rfq:rubro:x') r",
+          [scenarioId, payload([{ supplier_id: stranger.id, selection_origin: "plan_group", line_nos: [1, 2] }])]), "P0001", /ninguna necesidad/);
+        await c.query("rollback to savepoint stranger");
+      }
+
+      // Sin invitados: se crea igual (la agrupación no depende de proveedores aprobados)…
+      const rfq = await one(c, "select (pwa_erp_create_rfq($1, $2::jsonb, 'rfq:rubro:1')).id", [scenarioId, payload([])]);
+      assert.equal((await one(c, "select count(*)::int n from pwa_erp_rfq_lines where rfq_id = $1", [rfq.id])).n, 2);
+      // …y "Sumar proveedores aprobados" invita al aprobado por el grupo completo.
+      const sync = (await one(c, "select pwa_erp_sync_rfq_invitations($1) r", [rfq.id])).r;
+      assert.ok(sync.suppliers_added >= 1, JSON.stringify(sync));
+      const inv = (await c.query(`select i.selection_origin, il.sourcing_candidate_line_id, rl.line_no
+          from pwa_erp_rfq_invitations i join pwa_erp_rfq_invitation_lines il on il.invitation_id = i.id
+          join pwa_erp_rfq_lines rl on rl.id = il.rfq_line_id
+         where i.rfq_id = $1 and i.supplier_id = $2 order by rl.line_no`, [rfq.id, supplier])).rows;
+      assert.deepEqual(inv.map((r) => [r.selection_origin, r.line_no]), [["plan_group", 1], ["plan_group", 2]]);
+      assert.ok(inv[0].sourcing_candidate_line_id, "renglón aprobado: vinculado a la aprobación del Agente 1");
+      assert.equal(inv[1].sourcing_candidate_line_id, null);
+    });
+  });
+});

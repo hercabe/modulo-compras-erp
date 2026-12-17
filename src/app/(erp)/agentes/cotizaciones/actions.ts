@@ -7,6 +7,7 @@ import { validEmail } from "@/lib/gmail/mime";
 import { gmailConfigured } from "@/lib/gmail/client";
 import { env } from "@/lib/env";
 import type { Owner } from "@/lib/auth";
+import { itemKey } from "@/lib/agents/planning";
 
 /** "2026-12-20T15:00" (hora de Buenos Aires) → ISO con −03:00. */
 function baLocalToIso(v: string): string | null {
@@ -88,19 +89,42 @@ export const createRfqFromRequisition: FormAction = async (_p, form) =>
     return ok(`RFQ ${rfq.number} listo (${invitations.length} proveedor/es invitados). Siguiente paso: redactar los correos.`, { href: `/agentes/cotizaciones?rfq=${rfq.id}` });
   });
 
-/** Convierte un grupo de plan aprobado en un RFQ conservando sus asignaciones. */
+/**
+ * Convierte un grupo de plan aprobado (agrupación por rubro) en un RFQ conservando sus
+ * asignaciones: un renglón por artículo (las necesidades del mismo artículo se suman).
+ * Se invita, por el grupo completo, a los proveedores aprobados en el Agente 1 para al
+ * menos una necesidad del grupo. Sin ninguno, el RFQ queda en borrador sin invitados.
+ */
 export const createRfqFromGroup: FormAction = async (_p, form) =>
   ownerAction(async ({ owner, scenario }) => {
     const groupId = str(form, "group_id");
     const deadline = baLocalToIso(str(form, "deadline"));
     if (!deadline) return invalid("Indicá fecha y hora de vencimiento.");
-    const { data: group } = await owner.db.from("pwa_erp_plan_groups").select("id, title, unit, plan_id").eq("id", groupId).eq("scenario_id", scenario.id).maybeSingle();
+    const { data: group } = await owner.db.from("pwa_erp_plan_groups").select("id, title, category_id, plan_id").eq("id", groupId).eq("scenario_id", scenario.id).maybeSingle();
     if (!group) return invalid("Grupo inexistente.");
-    const { data: gl } = await owner.db.from("pwa_erp_plan_group_lines").select("requisition_line_id, quantity").eq("group_id", groupId);
+    const { data: gl } = await owner.db.from("pwa_erp_plan_group_lines")
+      .select("requisition_line_id, quantity, line:pwa_erp_requisition_lines!inner(catalog_item_id, description, specs, unit, required_date, req:pwa_erp_requisitions!inner(destination))")
+      .eq("group_id", groupId);
     if (!gl?.length) return invalid("El grupo no tiene renglones.");
+    type GL = { requisition_line_id: string; quantity: number | string; line: { catalog_item_id: string | null; description: string; specs: unknown; unit: string; required_date: string | null; req: { destination: string | null } } };
+    const rfqLines = new Map<string, GL[]>();
+    for (const l of gl as unknown as GL[]) {
+      const k = itemKey(l.line, l.line.req.destination);
+      rfqLines.set(k, [...(rfqLines.get(k) ?? []), l]);
+    }
+    const lines = [...rfqLines.values()].map((srcs) => {
+      // La primera necesidad define descripción, lugar y fecha del renglón: se ordena por fecha (la más temprana).
+      const sorted = [...srcs].sort((a, b) => (a.line.required_date ?? "9999").localeCompare(b.line.required_date ?? "9999"));
+      // Rubro: el del artículo de catálogo (lo resuelve la base); el del grupo solo para descripciones libres.
+      const category = !sorted[0].line.catalog_item_id && group.category_id ? { category_id: group.category_id } : {};
+      return { ...category, sources: sorted.map((l) => ({ requisition_line_id: l.requisition_line_id, quantity: l.quantity })) };
+    });
     const approved = await approvedSuppliers(owner, gl.map((l) => l.requisition_line_id));
-    const all = [...approved.entries()].filter(([, set]) => gl.every((l) => set.has(l.requisition_line_id)));
-    if (!all.length) return invalid("Ningún proveedor aprobado cubre todas las necesidades del grupo. Aprobá proveedores en el Agente 1.");
+    const supplierIds = [...approved.keys()];
+    const { data: sups } = supplierIds.length
+      ? await owner.db.from("pwa_erp_suppliers").select("id, origin, status").in("id", supplierIds)
+      : { data: [] };
+    const invitable = (sups ?? []).filter((s) => s.origin !== "historical_code_only" && s.status !== "inactive").map((s) => s.id);
     const { data: rfq, error } = await owner.db.rpc("pwa_erp_create_rfq", {
       p_scenario_id: scenario.id,
       p_idempotency_key: `rfq:group:${group.id}`,
@@ -108,13 +132,16 @@ export const createRfqFromGroup: FormAction = async (_p, form) =>
         subject: `Pedido de cotización · ${group.title}`.slice(0, 200),
         deadline_at: deadline,
         plan_group_id: group.id,
-        lines: [{ unit: group.unit, sources: gl.map((l) => ({ requisition_line_id: l.requisition_line_id, quantity: l.quantity })) }],
-        invitations: all.map(([supplier_id]) => ({ supplier_id, selection_origin: "sourcing_approval", line_nos: [1] })),
+        lines,
+        invitations: invitable.map((supplier_id) => ({ supplier_id, selection_origin: "plan_group", line_nos: lines.map((_, i) => i + 1) })),
       },
     });
     if (error) throw error;
     refresh();
-    return ok(`RFQ ${rfq.number} creado desde el grupo.`, { href: `/agentes/cotizaciones?rfq=${rfq.id}` });
+    const next = invitable.length
+      ? `${invitable.length} proveedor/es invitados por el grupo completo. Siguiente paso: redactar los correos.`
+      : "Todavía no hay proveedores aprobados para estas necesidades: aprobalos en el Agente 1 y usá «Sumar proveedores aprobados».";
+    return ok(`RFQ ${rfq.number} creado desde el grupo (${lines.length} renglón/es). ${next}`, { href: `/agentes/cotizaciones?rfq=${rfq.id}` });
   });
 
 /** Suma al RFQ en borrador los proveedores aprobados después y completa emails cargados después. */

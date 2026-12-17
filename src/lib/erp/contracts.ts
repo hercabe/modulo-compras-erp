@@ -88,7 +88,8 @@ export type PurchasePlanPayload = {
     title: string;
     grouping_reason: string;
     category_id?: string | null;
-    unit: string;
+    /** Unidad común si todas las necesidades la comparten; null en grupos de rubro con artículos de distinta unidad. */
+    unit?: string | null;
     lines: Array<{ requisition_line_id: string; quantity: number | string }>;
   }>;
 };
