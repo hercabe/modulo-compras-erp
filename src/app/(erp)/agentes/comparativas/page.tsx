@@ -6,6 +6,7 @@ import { Badge, Card, Empty, LinkButton, Notice, PageHeader, Status, Table, Td, 
 import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { Dynamic } from "@/components/page-shell";
+import { AgentChat } from "@/components/agent-chat";
 import { SweepOnEntry } from "../../erp/sweep-on-entry";
 import { grantLateException } from "./actions";
 
@@ -115,6 +116,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/comparativas"
     <>
       <PageHeader title="Agente 5 · Comparativas" subtitle="Cálculo determinístico por ítem y proveedor al vencer el RFQ (funciona con 0 o 1 respuestas). La IA solo comenta; adjudicar es una decisión del docente."
         actions={<SweepOnEntry auto={false} />} />
+      <AgentChat agent="comparativas" title="Chat · Agente 5" />
       <Dynamic><Content searchParams={searchParams as Promise<{ rfq?: string }>} /></Dynamic>
     </>
   );

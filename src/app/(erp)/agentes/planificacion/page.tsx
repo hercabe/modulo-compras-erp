@@ -6,6 +6,7 @@ import { Card, Empty, Notice, PageHeader, Status, Table, Td, inputClass } from "
 import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { Dynamic } from "@/components/page-shell";
+import { AgentChat } from "@/components/agent-chat";
 import { adjustGroupLine, approvePlan, rejectPlan, requestPlan } from "./actions";
 import { createRfqFromGroup } from "../cotizaciones/actions";
 
@@ -105,6 +106,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Agente 3 · Planificación de compras" subtitle="Agrupa necesidades compatibles para cotizar juntas. El docente aprueba, rechaza o ajusta; aprobar reserva cantidades." />
+      <AgentChat agent="planificacion" title="Chat · Agente 3" />
       <Dynamic><Content /></Dynamic>
     </>
   );

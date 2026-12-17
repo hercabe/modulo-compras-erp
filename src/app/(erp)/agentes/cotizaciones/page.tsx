@@ -7,6 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Dynamic } from "@/components/page-shell";
+import { AgentChat } from "@/components/agent-chat";
 import { MailDraftList } from "../mail-drafts";
 import {
   cancelRfq, confirmSent, createRfqFromGroup, createRfqFromRequisition, markSentSimulated, reopenRfq, requestDrafts, syncInvitations,
@@ -157,6 +158,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/cotizaciones"
         title="Agente 2 · Pedidos de cotización (RFQ)"
         subtitle="Después de aprobar proveedores: crear o reutilizar el RFQ, redactar un correo por proveedor (sin mezclar destinatarios), revisar y crear borradores en Gmail. Nunca se envía nada."
       />
+      <AgentChat agent="cotizaciones" title="Chat · Agente 2" />
       <Dynamic>
         <Content searchParams={searchParams as Promise<{ rfq?: string }>} />
       </Dynamic>

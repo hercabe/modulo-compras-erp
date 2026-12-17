@@ -7,6 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Dynamic } from "@/components/page-shell";
+import { AgentChat } from "@/components/agent-chat";
 import { MailDraftList } from "../mail-drafts";
 import { requestFollowUp } from "./actions";
 
@@ -90,6 +91,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/entregas">) {
   return (
     <>
       <PageHeader title="Agente 4 · Seguimiento de entregas" subtitle="Reclama solo el saldo pendiente de cada renglón de OC. Las líneas futuras se incluyen como pedido de confirmación. Un correo por proveedor." />
+      <AgentChat agent="entregas" title="Chat · Agente 4" />
       <Dynamic><Content searchParams={searchParams as Promise<SP>} /></Dynamic>
     </>
   );

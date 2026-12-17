@@ -7,6 +7,7 @@ import { Badge, Card, Empty, ExtLink, FixtureTag, LinkButton, Notice, PageHeader
 import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { Dynamic } from "@/components/page-shell";
+import { AgentChat } from "@/components/agent-chat";
 import { addContact, approveCandidate, reviewCandidate } from "./actions";
 
 export const metadata: Metadata = { title: "Agente 1 · Proveedores" };
@@ -220,6 +221,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/proveedores">
         title="Agente 1 · Búsqueda de proveedores"
         subtitle="Empresas reales de CABA y el conurbano encontradas en la web. Los datos no leídos en la web del proveedor se marcan como a confirmar. El agente propone; el docente aprueba por proveedor y renglón."
       />
+      <AgentChat agent="proveedores" title="Chat · Agente 1" />
       <Dynamic>
         <Content searchParams={searchParams as Promise<{ req?: string }>} />
       </Dynamic>

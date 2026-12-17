@@ -106,6 +106,34 @@ export async function researchTurn(args: {
   };
 }
 
+/**
+ * Un turno del chat de los agentes con herramientas propias (definidas y
+ * ejecutadas por este servidor con la sesión del docente). El llamador
+ * ejecuta las herramientas y repite mientras stop_reason sea "tool_use".
+ */
+export async function chatTurn(args: {
+  system: string;
+  messages: Anthropic.MessageParam[];
+  tools: Anthropic.Tool[];
+  timeoutMs?: number;
+}): Promise<Anthropic.Message> {
+  const msg = await claude().messages.create(
+    {
+      model: aiModel(),
+      max_tokens: 8000,
+      system: [{ type: "text", text: args.system, cache_control: { type: "ephemeral" } }],
+      thinking: { type: "adaptive" },
+      // Chat: respuestas ágiles; el trabajo pesado lo hacen los agentes durables.
+      output_config: { effort: "low" },
+      tools: args.tools,
+      messages: args.messages,
+    },
+    { timeout: args.timeoutMs ?? 90_000 },
+  );
+  if (msg.stop_reason === "refusal") throw new AiRefusalError(msg.stop_details?.category ?? null);
+  return msg;
+}
+
 export class AiRefusalError extends Error {
   readonly category: string | null;
   constructor(category: string | null) {
