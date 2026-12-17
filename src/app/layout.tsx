@@ -6,8 +6,19 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "ERP Compras · Taller", template: "%s · ERP Compras" },
-  description: "Módulo de Compras didáctico con agentes (uso exclusivo del docente).",
+  // Base para URLs absolutas de og:image (en Vercel, el dominio de producción).
+  metadataBase: new URL(
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000",
+  ),
+  title: { default: "PWA: Tablero de Agentes de Compra", template: "%s · PWA Compras" },
+  description: "Gestión de Compra mediante Agentes con IA",
+  openGraph: {
+    title: "PWA: Tablero de Agentes de Compra",
+    description: "Gestión de Compra mediante Agentes con IA",
+    locale: "es_AR",
+    type: "website",
+    images: [{ url: "/pwa-og.jpg", width: 500, height: 500, alt: "PWA · Tus aliados en Compras" }],
+  },
   robots: { index: false, follow: false },
 };
 

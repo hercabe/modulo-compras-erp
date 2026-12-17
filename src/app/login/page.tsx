@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Ingreso" };
+export const metadata: Metadata = { title: { absolute: "PWA: Tablero de Agentes de Compra" } };
 
 const REASONS: Record<string, string> = {
   not_owner: "Esta cuenta no es la del docente configurado. El acceso es exclusivo del propietario del módulo.",
