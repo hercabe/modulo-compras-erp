@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
-  { title: "ERP", items: [["/erp", "Tablero"], ["/erp/requisiciones", "Requisiciones"], ["/erp/ofertas", "Ofertas"], ["/erp/ordenes-compra", "Órdenes de compra"]] },
+const SECTIONS: Array<{ title: string; subtitle?: string; items: Array<[string, string]> }> = [
+  {
+    title: "Info de ERP / Planillas / Tablas / Emails",
+    subtitle: "(a través de un Agente customizado se puede obtener info de diversas fuentes)",
+    items: [["/erp", "Tablero"], ["/erp/requisiciones", "Requisiciones"], ["/erp/ofertas", "Ofertas"], ["/erp/ordenes-compra", "Órdenes de compra"]],
+  },
   { title: "Solicitante (simulado)", items: [["/solicitar-compra", "Solicitar compra"]] },
   {
-    title: "Agentes",
+    title: "Agentes de compra",
     items: [
       ["/agentes/proveedores", "1 · Proveedores"],
       ["/agentes/cotizaciones", "2 · Pedidos de cotización"],
@@ -30,6 +34,7 @@ export function NavLinks({ path }: { path: string }) {
       {SECTIONS.map((s) => (
         <div key={s.title}>
           <p className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{s.title}</p>
+          {s.subtitle && <p className="mb-1.5 px-2 text-[11px] leading-snug text-slate-500">{s.subtitle}</p>}
           <ul className="space-y-0.5">
             {s.items.map(([href, text]) => {
               const active = href === "/erp" ? path === "/erp" : path === href || path.startsWith(href + "/");

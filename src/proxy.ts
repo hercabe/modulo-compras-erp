@@ -41,6 +41,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Excluye estáticos y las rutas internas de Workflow SDK (tienen su propia verificación).
-    "/((?!_next/static|_next/image|favicon.ico|\\.well-known/workflow/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|pwa-logo.png|\\.well-known/workflow/).*)",
   ],
 };

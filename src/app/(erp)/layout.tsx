@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Nav, NavLinks } from "@/components/nav";
 import { ErpHeader } from "./header";
@@ -8,8 +9,10 @@ export default function ErpLayout({ children }: LayoutProps<"/">) {
     <div className="flex min-h-screen">
       <aside className="w-56 shrink-0 bg-slate-900 px-3 py-4 text-slate-100 print:hidden">
         <Link href="/erp" className="mb-6 block px-2">
-          <span className="block text-sm font-semibold">ERP Compras</span>
-          <span className="block text-[11px] text-slate-400">Taller de compradores · ficticio</span>
+          <span className="mb-3 block w-fit rounded-md bg-white p-1.5">
+            <Image src="/pwa-logo.png" alt="PWA · Tus aliados en Compras" width={64} height={64} priority />
+          </span>
+          <span className="block text-sm font-semibold leading-snug">PWA: Tablero de Agentes de Compra</span>
         </Link>
         <Suspense fallback={<NavLinks path="" />}>
           <Nav />
