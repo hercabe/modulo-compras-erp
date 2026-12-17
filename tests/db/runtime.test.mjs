@@ -404,3 +404,37 @@ describe("planificación por rubro: RFQ desde un grupo", () => {
     });
   });
 });
+
+describe("búsqueda de proveedores a pedido", () => {
+  const request = (c, id) => one(c, "select pwa_erp_request_sourcing($1) as r", [id]).then((x) => x.r);
+  const reqBy = (status) => owner((c) => one(c,
+    "select id, number from pwa_erp_requisitions where scenario_id = $1 and status = $2 order by number limit 1", [scenarioId, status]));
+
+  test("requisición de la semilla sin ejecuciones: se encola, se toma y pasa a búsqueda; no se duplica", async () => {
+    const req = await reqBy("submitted");
+    const [a, b] = await Promise.all([owner((c) => request(c, req.id)), owner((c) => request(c, req.id))]);
+    assert.equal(a.run_id, b.run_id, "doble clic: una sola ejecución");
+    assert.deepEqual([a.created, b.created].sort(), [false, true]);
+
+    const claim = await svc((c) => one(c, "select pwa_erp_claim_agent_run_by_id($1, 'wf:src') as r", [a.run_id]));
+    assert.equal(claim.r.claimed, true, claim.r.reason);
+    const st = await owner((c) => one(c, "select status from pwa_erp_requisitions where id = $1", [req.id]));
+    assert.equal(st.status, "in_sourcing");
+    assert.equal((await owner((c) => request(c, req.id))).created, false, "en curso: se reutiliza");
+
+    const pub = await svc((c) => one(c,
+      "select pwa_erp_publish_sourcing_results($1, 'wf:src', '{\"candidates\": []}'::jsonb) as r", [a.run_id]));
+    assert.equal(pub.r.status, "waiting_review");
+    const again = await owner((c) => request(c, req.id));
+    assert.equal(again.created, true, "terminada: se puede buscar de nuevo");
+    assert.notEqual(again.run_id, a.run_id);
+  });
+
+  test("borrador rechazado; otro usuario y anónimo sin permiso", async () => {
+    const draft = await reqBy("draft");
+    await expectError(owner((c) => request(c, draft.id)), "P0001", /no admite búsqueda/);
+    const req = await reqBy("ready_for_rfq");
+    await expectError(other((c) => request(c, req.id)), "42501");
+    await expectError(asRole(db.pool, { role: "anon" }, (c) => request(c, req.id)), "42501");
+  });
+});

@@ -2283,6 +2283,7 @@ export type Database = {
       pwa_erp_request_follow_up_selection: { Args: { p_scenario_id: string; p_supplier_id: string; p_po_line_ids: string[]; p_new_revision?: boolean }; Returns: Json };
       pwa_erp_request_purchase_plan: { Args: { p_scenario_id: string; p_filters: Json; p_idempotency_key: string }; Returns: Json };
       pwa_erp_request_rfq_drafts: { Args: { p_rfq_id: string; p_expected_version: number }; Returns: Json };
+      pwa_erp_request_sourcing: { Args: { p_requisition_id: string }; Returns: Json };
       pwa_erp_reset_seed_scenario: { Args: { p_scenario_id: string; p_demo_date?: string }; Returns: Json };
       pwa_erp_retry_agent_run: { Args: { p_run_id: string }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"] };
       pwa_erp_review_sourcing_candidate: { Args: { p_candidate_id: string; p_expected_version: number; p_decision: string; p_note: string }; Returns: Database["public"]["Tables"]["pwa_erp_sourcing_candidates"]["Row"] };

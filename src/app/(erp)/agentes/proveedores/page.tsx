@@ -8,7 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { Dynamic } from "@/components/page-shell";
 import { AgentChat } from "@/components/agent-chat";
-import { addContact, approveCandidate, reviewCandidate } from "./actions";
+import { addContact, approveCandidate, requestSourcing, reviewCandidate } from "./actions";
 
 export const metadata: Metadata = { title: "Agente 1 · Proveedores" };
 
@@ -173,6 +173,7 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
   const approvedCount = activeLines.filter((l) => approvedLineIds.has(l.id)).length;
   const rfqHref = `/agentes/cotizaciones?req=${req.id}`;
   const readyForRfq = req.status === "ready_for_rfq" || (activeLines.length > 0 && approvedCount === activeLines.length);
+  const searching = run?.status === "queued" || run?.status === "running";
   const head =["Empresa", "Ubicación", "Ítems", "Compatibilidad", "Web y producto", "Contacto verificado", "Criterios y evidencia"];
   const rows = (list: Cand[]) =>
     list.map((c) => {
@@ -201,10 +202,16 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
       </Card>
       {run ? (
         <Card title={`Última búsqueda (requisitos v${run.entity_version ?? "?"})`}>
-          <RunProgress runId={run.id} />
+          <RunProgress key={run.id} runId={run.id} />
         </Card>
       ) : (
-        <Notice tone="amber">Esta requisición no tiene búsquedas registradas.</Notice>
+        <Notice tone="amber">Esta requisición todavía no tiene búsquedas. Iniciala con «Buscar proveedores».</Notice>
+      )}
+      {searching ? null : (
+        <ActionForm
+          key={req.id} action={requestSourcing} hidden={{ requisition_id: req.id }} variant={run ? "secondary" : "primary"}
+          submitLabel={run ? "Buscar de nuevo" : "Buscar proveedores"} pendingLabel="Iniciando búsqueda…"
+        />
       )}
       <Card title={`Proveedores encontrados · ${primary.length}`}>
         <p className="mb-2 text-xs text-slate-600">Primero los que tienen la dirección leída en su web; después los que tienen datos a confirmar. Revisá la web antes de aprobar.</p>

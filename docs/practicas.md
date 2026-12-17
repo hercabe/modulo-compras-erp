@@ -26,6 +26,8 @@ Antes de cada clase:
 **Discusión (4').** ¿Qué afirmaciones quedaron "sin confirmar" y por qué? ¿Qué cambiaría en la especificación para mejorar la búsqueda? Si se revisa un renglón (`/erp/requisiciones/<id>` → "Registrar revisión"), se crea una nueva versión y los resultados anteriores quedan desactualizados.
 
 > Si falla: el error queda explicado en la ejecución (p. ej. "Falta configurar ANTHROPIC_API_KEY"). "Reintentar" no duplica nada.
+>
+> Las requisiciones de la semilla vienen sin búsqueda hecha: se inicia en `/agentes/proveedores` con "Buscar proveedores". "Buscar de nuevo" la repite sin tocar lo ya aprobado.
 
 ---
 
