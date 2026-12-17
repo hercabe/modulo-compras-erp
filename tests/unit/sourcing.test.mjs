@@ -62,3 +62,16 @@ test("modo offline: solo ficticios existentes, rotulados como fixture, sin URLs"
   assert.equal(p.candidates[0].evidence.length, 0);
   assert.equal(p.candidates[0].supplier, undefined, "no crea empresas");
 });
+
+test("dirección informada sin página leída: se conserva como 'a confirmar'; fuera de zona solo si es claro", () => {
+  const informed = { ...base, website: "https://electro-bernal.com.ar", zone_evidence: null, address: "Av. Los Quilmes 1500", locality: "Bernal", partido: null, jurisdiction: "GBA" };
+  const far = { ...base, website: "https://ferre-cba.com.ar", zone_evidence: null, address: "Av. Colón 900", locality: "Córdoba", partido: null, jurisdiction: "other" };
+  const { payload } = run([informed, far]);
+  const [a, b] = payload.candidates;
+  assert.equal(a.lines[0].zone_status, "unverified");
+  assert.equal(a.supplier.address, "Av. Los Quilmes 1500");
+  assert.equal(a.supplier.partido, "Quilmes");
+  assert.match(a.criteria[0].note, /a confirmar/);
+  assert.equal(b.lines[0].zone_status, "out_of_scope");
+  assert.equal(b.supplier.jurisdiction, "other");
+});

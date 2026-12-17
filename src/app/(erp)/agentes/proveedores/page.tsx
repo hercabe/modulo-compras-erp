@@ -24,7 +24,7 @@ function CandidateRows({ c, sup, lines, ev, contacts, rlines }: { c: Cand; sup: 
   const isFixture = sup.origin === "fictional_demo" || (c.summary ?? "").startsWith("[FIXTURE");
   const primary = contacts.find((x) => x.is_primary && x.active) ?? contacts.find((x) => x.active);
   const zone = lines.some((l) => l.zone_status === "verified") ? "verified" : lines.some((l) => l.zone_status === "out_of_scope") ? "out_of_scope" : "unverified";
-  const approvable = lines.filter((l) => l.approval_status === "pending" && l.technical_fit !== "noncompliant" && l.zone_status === "verified");
+  const approvable = lines.filter((l) => l.approval_status === "pending" && l.technical_fit !== "noncompliant" && l.zone_status !== "out_of_scope");
   const techEv = ev.filter((e) => e.criterion === "technical");
   return (
     <>
@@ -38,7 +38,8 @@ function CandidateRows({ c, sup, lines, ev, contacts, rlines }: { c: Cand; sup: 
           </div>
         </Td>
         <Td className="min-w-40 text-xs">
-          {[sup.address, sup.locality, sup.partido].filter(Boolean).join(", ") || "Sin dirección verificada"}
+          {[sup.address, sup.locality, sup.partido].filter(Boolean).join(", ") || "Sin dirección publicada"}
+          {zone === "unverified" && sup.address ? <span className="block text-slate-500">(informada por la búsqueda, a confirmar)</span> : null}
           <span className="block">{sup.jurisdiction !== "unknown" ? sup.jurisdiction : ""}</span>
           <span className="mt-1 block"><Status kind="zone" value={zone} /></span>
         </Td>
@@ -113,7 +114,7 @@ function CandidateRows({ c, sup, lines, ev, contacts, rlines }: { c: Cand; sup: 
                 </ActionForm>
               ) : (
                 <span className="text-xs text-slate-600">
-                  {lines.every((l) => l.approval_status === "approved") ? "Todos sus renglones están aprobados." : "Sin renglones aprobables (zona sin verificar, no cumple o ya decididos)."}
+                  {lines.every((l) => l.approval_status === "approved") ? "Todos sus renglones están aprobados." : "Sin renglones aprobables (fuera de zona, no cumple o ya decididos)."}
                 </span>
               )}
               <ActionForm action={reviewCandidate} hidden={{ candidate_id: c.id, version: c.version }} submitLabel="Registrar decisión" small className="flex flex-wrap items-center gap-2 text-xs">
@@ -161,8 +162,10 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
   const rmap = new Map((rlines ?? []).map((l) => [l.id, l]));
   const supMap = new Map((sups ?? []).map((s) => [s.id, s]));
   const group = (c: Cand) => (clines ?? []).filter((l) => l.candidate_id === c.id && !l.invalidated_at);
-  const primary = (cands ?? []).filter((c) => group(c).some((l) => l.zone_status === "verified"));
-  const secondary = (cands ?? []).filter((c) => !primary.includes(c));
+  // Todos en una lista; primero los de zona verificada, luego sin verificar. Fuera de zona, aparte.
+  const zoneRank = (c: Cand) => { const g = group(c); return g.some((l) => l.zone_status === "verified") ? 0 : g.some((l) => l.zone_status === "out_of_scope") ? 2 : 1; };
+  const primary = (cands ?? []).filter((c) => zoneRank(c) < 2).sort((a, b) => zoneRank(a) - zoneRank(b));
+  const secondary = (cands ?? []).filter((c) => zoneRank(c) === 2);
   const run = runs?.[0];
   const head = ["Empresa", "Ubicación", "Ítems", "Compatibilidad", "Web y producto", "Contacto verificado", "Criterios y evidencia"];
   const rows = (list: Cand[]) =>
@@ -196,13 +199,16 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
       ) : (
         <Notice tone="amber">Esta requisición no tiene búsquedas registradas.</Notice>
       )}
-      <Card title={`Candidatos con zona verificada (CABA / GBA) · ${primary.length}`}>
-        {primary.length ? <Table head={head} dense>{rows(primary)}</Table> : <Empty>Sin candidatos con zona verificada todavía. Se prefieren menos candidatos antes que inventar datos.</Empty>}
+      <Card title={`Proveedores encontrados · ${primary.length}`}>
+        <p className="mb-2 text-xs text-slate-600">Primero los que tienen la dirección leída en su web; después los que tienen datos a confirmar. Revisá la web antes de aprobar.</p>
+        {primary.length ? <Table head={head} dense>{rows(primary)}</Table> : <Empty>Sin candidatos todavía.</Empty>}
       </Card>
-      <Card title={`Sin verificar o fuera de zona · ${secondary.length}`}>
-        <p className="mb-2 text-xs text-slate-600">No se pueden aprobar mientras la ubicación no esté verificada en una página oficial.</p>
-        {secondary.length ? <Table head={head} dense>{rows(secondary)}</Table> : <p className="text-xs text-slate-500">Ninguno.</p>}
-      </Card>
+      {secondary.length ? (
+        <Card title={`Fuera de zona · ${secondary.length}`}>
+          <p className="mb-2 text-xs text-slate-600">Su dirección está fuera de CABA / conurbano: no se pueden aprobar.</p>
+          <Table head={head} dense>{rows(secondary)}</Table>
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -212,7 +218,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/proveedores">
     <>
       <PageHeader
         title="Agente 1 · Búsqueda de proveedores"
-        subtitle="Empresas reales de CABA y GBA con evidencia de páginas oficiales. El agente propone; el docente aprueba por proveedor y renglón. El agente no crea correos ni aprueba."
+        subtitle="Empresas reales de CABA y el conurbano encontradas en la web. Los datos no leídos en la web del proveedor se marcan como a confirmar. El agente propone; el docente aprueba por proveedor y renglón."
       />
       <Dynamic>
         <Content searchParams={searchParams as Promise<{ req?: string }>} />

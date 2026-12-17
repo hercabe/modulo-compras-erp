@@ -7,9 +7,9 @@ import { requireOwner } from "@/lib/auth";
 import { ownerAction, ok, invalid, str, int, type FormAction, type ActionData } from "@/lib/erp/action";
 import { fail, type ActionResult } from "@/lib/erp/errors";
 import { SCENARIO_COOKIE } from "@/lib/erp/scenario";
-import { parseTerritory } from "@/lib/ai/evidence";
 import { deleteCredentials } from "@/lib/gmail/client";
 import { env } from "@/lib/env";
+import type { Json } from "@/lib/erp/database.types";
 
 /** Carga (o reutiliza) el escenario semilla. No toca Gmail ni escenarios importados. */
 export const seedDemo: FormAction = async (_p, form) => {
@@ -56,12 +56,16 @@ export const setClock: FormAction = async (_p, form) =>
 
 export const saveSourcingSettings: FormAction = async (_p, form) =>
   ownerAction(async ({ owner }) => {
-    let territory;
-    try {
-      territory = parseTerritory(JSON.parse(str(form, "territory")));
-    } catch {
-      return invalid("Territorio: JSON inválido. Formato: {\"CABA\": [alias…], \"GBA\": {\"Partido\": [alias…]}}");
-    }
+    const zone = str(form, "zone").trim().replace(/\s+/g, " ");
+    if (!zone || zone.length > 200) return invalid("Indicá la zona de búsqueda (hasta 200 caracteres), p. ej. \"Buenos Aires\".");
+    // Conserva los alias extra que hubiera guardados; solo cambia el texto de la zona.
+    const { data: current } = await owner.db.from("pwa_erp_settings").select("territory").maybeSingle();
+    const prev = (current?.territory ?? {}) as { CABA?: Json; GBA?: Json };
+    const territory: Json = {
+      zone,
+      CABA: Array.isArray(prev.CABA) ? prev.CABA : [],
+      GBA: prev.GBA && typeof prev.GBA === "object" && !Array.isArray(prev.GBA) ? prev.GBA : {},
+    };
     const { error, count } = await owner.db.from("pwa_erp_settings").update({
       sourcing_max_candidates: int(form, "max_candidates"), sourcing_max_searches: int(form, "max_searches"),
       sourcing_max_fetches: int(form, "max_fetches"), territory,

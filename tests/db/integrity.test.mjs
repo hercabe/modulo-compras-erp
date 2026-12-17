@@ -296,6 +296,27 @@ describe("requisiciones y búsqueda", () => {
       assert.ok(hist.r.candidate_id);
     });
   });
+
+  test("zona sin verificar se puede aprobar (decide el docente); fuera de zona no", async () => {
+    const cl = await owner((c) => one(c, `select cl.id, cl.requisition_line_id from pwa_erp_sourcing_candidate_lines cl
+                                          join pwa_erp_sourcing_candidates c on c.id = cl.candidate_id
+                                          join pwa_erp_suppliers s on s.id = c.supplier_id
+                                          where c.scenario_id = $1 and s.code = 'FIC-DELTA' and cl.approval_status = 'pending'
+                                            and cl.technical_fit = 'unknown' limit 1`, [scenarioId]));
+    const approve = () => owner(async (c) => {
+      const cand = await one(c, "select c.id, c.version from pwa_erp_sourcing_candidates c join pwa_erp_sourcing_candidate_lines cl on cl.candidate_id = c.id where cl.id = $1", [cl.id]);
+      return one(c, "select pwa_erp_approve_sourcing($1, $2, array[$3]::uuid[]) r", [cand.id, cand.version, cl.requisition_line_id]);
+    });
+    const setZone = (z) => admin(async (c) => {
+      await c.query("select pwa_erp_private.begin_trusted_write()");
+      await c.query("update pwa_erp_sourcing_candidate_lines set zone_status = $2 where id = $1", [cl.id, z]);
+    });
+    await setZone("out_of_scope");
+    await expectError(approve(), "P0001");
+    await setZone("unverified");
+    const r = await approve();
+    assert.ok(r.r.candidate_id);
+  });
 });
 
 describe("cantidades: concurrencia y no sobre-compromiso", () => {

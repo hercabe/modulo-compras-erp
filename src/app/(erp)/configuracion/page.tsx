@@ -4,7 +4,7 @@ import { getActiveScenario } from "@/lib/erp/scenario";
 import { env } from "@/lib/env";
 import { aiConfigured } from "@/lib/ai/claude";
 import { gmailConfigured, GMAIL_SCOPES } from "@/lib/gmail/client";
-import { DEFAULT_TERRITORY } from "@/lib/ai/evidence";
+import { parseTerritory } from "@/lib/ai/evidence";
 import { fmtDate, fmtDateTime, todayBA } from "@/lib/format";
 import { Badge, Card, Notice, PageHeader, Table, Td, btnClass, inputClass } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
@@ -97,11 +97,12 @@ async function Content({ searchParams }: { searchParams: Promise<{ gmail?: strin
       {settings ? (
         <Card title="Búsqueda de proveedores: zona y límites">
           <ActionForm action={saveSourcingSettings} submitLabel="Guardar" className="grid gap-2 text-sm md:grid-cols-3">
-            <label className="text-xs text-slate-600">Máx. candidatos (1–10)<input name="max_candidates" type="number" min={1} max={10} defaultValue={settings.sourcing_max_candidates} className={inputClass} /></label>
+            <label className="text-xs text-slate-600">Máx. candidatos (1–20)<input name="max_candidates" type="number" min={1} max={20} defaultValue={settings.sourcing_max_candidates} className={inputClass} /></label>
             <label className="text-xs text-slate-600">Máx. búsquedas web por ejecución<input name="max_searches" type="number" min={1} max={30} defaultValue={settings.sourcing_max_searches} className={inputClass} /></label>
             <label className="text-xs text-slate-600">Máx. páginas leídas por ejecución<input name="max_fetches" type="number" min={0} max={40} defaultValue={settings.sourcing_max_fetches} className={inputClass} /></label>
-            <label className="text-xs text-slate-600 md:col-span-3">Territorio (CABA + 24 partidos del GBA, con alias)
-              <textarea name="territory" rows={8} defaultValue={JSON.stringify(settings.territory ?? DEFAULT_TERRITORY, null, 1)} className={`${inputClass} font-mono text-xs`} />
+            <label className="text-xs text-slate-600 md:col-span-3">Zona de búsqueda
+              <input name="zone" required maxLength={200} defaultValue={parseTerritory(settings.territory).zone} placeholder="Buenos Aires" className={inputClass} />
+              <span className="mt-1 block text-slate-500">Texto libre que recibe la IA (p. ej. &quot;Buenos Aires&quot;, &quot;zona norte del GBA&quot;, &quot;Tigre y alrededores&quot;). La ubicación se marca como verificada cuando el domicilio leído cae en CABA o en el conurbano/AMBA; el resto aparece en la sección secundaria.</span>
             </label>
           </ActionForm>
           <p className="mt-2 text-xs text-slate-500">Límites de ejecución: {settings.max_concurrent_runs} simultáneas · {settings.max_runs_per_hour} por hora · {settings.max_run_attempts} intentos · lease {settings.run_lease_seconds} s.</p>

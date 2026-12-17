@@ -145,6 +145,12 @@ describe("outbox y claim por id", () => {
     assert.equal(c4.r.reason, "resumed");
     assert.equal(c4.r.run.attempts, 1);
 
+    // El trabajador registra progreso y advertencias (antes la RPC rechazaba tool_call/warning).
+    for (const t of ["tool_call", "warning"]) {
+      await svc((c) => c.query("select pwa_erp_add_run_event($1, 'wf:aaa', $2, 'research', 'x')", [runId, t]));
+    }
+    await expectError(svc((c) => c.query("select pwa_erp_add_run_event($1, 'wf:aaa', 'succeeded', 'x')", [runId])), "22023");
+
     // Cancelación cooperativa: el docente cancela y el trabajador lo ve en un punto seguro.
     await owner((c) => c.query("select pwa_erp_cancel_agent_run($1, 'prueba')", [runId]));
     const st = await svc((c) => one(c, "select pwa_erp_run_status($1) as s", [runId]));

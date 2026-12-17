@@ -11,14 +11,14 @@ Antes de cada clase:
 
 ## 1. Requisición técnica → proveedores reales con evidencia (modo real)
 
-**Contexto (3').** Una requisición bien especificada permite buscar proveedores reales en CABA/GBA. El agente solo puede recomendar con evidencia de páginas oficiales; no infiere emails ni ubicaciones.
+**Contexto (3').** El agente busca en la web como lo haría una persona ("proveedores de X en Buenos Aires") y lista proveedores reales de CABA y el conurbano. Marca qué datos leyó en la web del proveedor y cuáles quedan a confirmar; nunca deduce un email.
 
 **Ejecución (7').**
 1. `/solicitar-compra`: un renglón técnico concreto, p. ej. "Guantes de nitrilo descartables sin polvo, talle L, espesor 0,1 mm, caja x100", cantidad 50 cajas, unidad `caja`, fecha a 15 días, lugar de entrega. Especificaciones como `clave: valor` por línea.
 2. "Enviar requisición". Aparece el progreso de la ejecución (Agente 1): búsquedas, páginas leídas, verificación. Puede tardar 1–4 min; si se cierra la pestaña, sigue en el servidor.
 
 **Revisión (6').** `/agentes/proveedores`:
-- Sección principal: candidatos con **ubicación verificada** en el territorio. Sección secundaria: el resto (zona no verificada o fuera).
+- Una sola lista de proveedores: primero los que tienen la **dirección leída en su web**; después los que tienen dirección informada por la búsqueda o sin dirección ("zona a confirmar"). Se pueden aprobar ambos: decide el docente. Los que están **fuera de zona** aparecen aparte y no se pueden aprobar.
 - Por renglón: compatibilidad (`cumple` / `parcial` / `sin confirmar`), web y página de producto, **contacto verificado** (solo si el email aparece en una página oficial leída) y criterios con enlace a la evidencia.
 - Abrir 1–2 enlaces de evidencia y contrastar.
 - Marcar renglones y "Aprobar renglones marcados" o "Rechazar". La aprobación es por renglón, nunca global.

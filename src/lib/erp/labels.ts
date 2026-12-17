@@ -37,7 +37,7 @@ const L: Record<string, Record<string, [string, Tone]>> = {
     invalidated: ["Invalidado", "gray"],
   },
   fit: { compliant: ["Cumple", "green"], noncompliant: ["No cumple", "red"], unknown: ["Sin verificar", "gray"] },
-  zone: { verified: ["Zona verificada", "green"], unverified: ["Zona sin verificar", "amber"], out_of_scope: ["Fuera de zona", "red"] },
+  zone: { verified: ["Zona verificada", "green"], unverified: ["Zona a confirmar", "amber"], out_of_scope: ["Fuera de zona", "red"] },
   plan: {
     proposed: ["Propuesto", "amber"], approved: ["Aprobado", "green"], rejected: ["Rechazado", "red"], superseded: ["Retirado", "gray"],
   },

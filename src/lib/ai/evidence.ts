@@ -4,8 +4,6 @@
 // aparece en una página efectivamente LEÍDA durante la ejecución (web_fetch).
 // Un resultado de buscador sin lectura no prueba compatibilidad ni ubicación.
 
-export type Territory = { CABA: string[]; GBA: Record<string, string[]> };
-
 export type FetchedPage = { url: string; retrievedAt: string | null; title: string | null; text: string };
 export type SearchHit = { url: string; title: string };
 export type ResearchCorpus = { fetched: FetchedPage[]; searched: SearchHit[] };
@@ -112,16 +110,39 @@ export function emailFoundIn(corpus: ResearchCorpus, email: string, sourceUrl?: 
 }
 
 // ---------------------------------------------------------------------------
-// Territorio: CABA + 24 partidos del GBA (configurable en pwa_erp_settings.territory)
+// Territorio. El docente indica una zona genérica en texto ("Buenos Aires"), que
+// se le pasa a la IA tal cual. La verificación determinista del domicilio usa un
+// nomenclador interno de CABA + conurbano/AMBA (partidos, localidades, barrios y
+// códigos postales), porque la aprobación de candidatos exige jurisdicción CABA o
+// GBA (pwa_erp_settings.allowed_jurisdictions).
 // ---------------------------------------------------------------------------
+export type Territory = { zone: string; CABA: string[]; GBA: Record<string, string[]> };
 export type ZoneMatch = { jurisdiction: "CABA" | "GBA"; partido: string | null; matched: string } | null;
+
+export const DEFAULT_ZONE = "Buenos Aires";
+
+/** Código postal de CABA: CPA "C1405ABC" o el viejo de 4 dígitos 1000–1499 ("(1414)", "CP 1405"). */
+const CABA_POSTAL = /(^|[^a-z0-9])(c ?1[0-4]\d\d ?[a-z]{3}|\(1[0-4]\d\d\)|(cp|c\.p\.|codigo postal):? ?1[0-4]\d\d)([^a-z0-9]|$)/;
+
+const STREET_BEFORE = /(^|[^a-z])(av|avda|avenida|calle|pje|pasaje|bv|bvar|boulevard|diagonal|ruta|camino|dr|gral|ing|pres|tte|cnel)\.? ?$/;
+// Seguido de altura ("San Martín 1200") es una calle; "Luján de Cuyo" es Mendoza.
+const NOT_AMBA_AFTER = /^ ?(\d|de cuyo)/;
 
 export function matchTerritory(territory: Territory, ...texts: Array<string | null | undefined>): ZoneMatch {
   const hay = norm(texts.filter(Boolean).join(" | "));
   if (!hay) return null;
+  // Coincidencia como palabra, salvo que sea nombre de calle ("Av. Dr. Muñiz 677", "calle Pilar").
   const hasWord = (w: string) => {
     const n = norm(w);
-    return n.length > 2 && new RegExp(`(^|[^a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(hay);
+    if (n.length <= 2) return false;
+    const re = new RegExp(`(^|[^a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[^a-z0-9]|$)`, "g");
+    for (const m of hay.matchAll(re)) {
+      const before = hay.slice(Math.max(0, m.index - 30), m.index + m[1].length);
+      const after = hay.slice(m.index + m[0].length, m.index + m[0].length + 12);
+      if (STREET_BEFORE.test(before) || NOT_AMBA_AFTER.test(after)) continue;
+      return true;
+    }
+    return false;
   };
   // Partidos y localidades primero (más específicos que "Buenos Aires").
   for (const [partido, aliases] of Object.entries(territory.GBA)) {
@@ -132,24 +153,79 @@ export function matchTerritory(territory: Territory, ...texts: Array<string | nu
   for (const alias of territory.CABA) {
     if (hasWord(alias)) return { jurisdiction: "CABA", partido: null, matched: alias };
   }
+  const cp = CABA_POSTAL.exec(hay);
+  if (cp) return { jurisdiction: "CABA", partido: null, matched: cp[2] };
   return null;
 }
 
+// Barrios de CABA que no suelen ser nombres de calle en el resto del país.
+const CABA_BARRIOS = [
+  "Palermo", "Caballito", "Villa Crespo", "Almagro", "Balvanera", "San Telmo", "Barracas", "La Boca",
+  "Parque Patricios", "Nueva Pompeya", "Mataderos", "Villa Lugano", "Villa Soldati", "Parque Chacabuco",
+  "Villa Devoto", "Villa del Parque", "Villa Urquiza", "Núñez", "Colegiales", "Chacarita", "La Paternal",
+  "Agronomía", "Villa Pueyrredón", "Villa Ortúzar", "Monte Castro", "Villa Luro", "Villa Real",
+  "Villa Santa Rita", "Coghlan", "Recoleta", "Puerto Madero", "Microcentro", "Parque Avellaneda",
+  "Villa Riachuelo", "Floresta", "Monserrat",
+];
+
 export const DEFAULT_TERRITORY: Territory = {
-  CABA: ["CABA", "Ciudad Autónoma de Buenos Aires", "Ciudad de Buenos Aires", "Capital Federal"],
+  zone: DEFAULT_ZONE,
+  CABA: ["CABA", "C.A.B.A.", "Ciudad Autónoma de Buenos Aires", "Ciudad de Buenos Aires", "Capital Federal", ...CABA_BARRIOS],
   GBA: {
-    "Almirante Brown": [], Avellaneda: [], Berazategui: [], "Esteban Echeverría": [], Ezeiza: [],
-    "Florencio Varela": [], "General San Martín": [], Hurlingham: [], "Ituzaingó": [], "José C. Paz": [],
-    "La Matanza": [], "Lanús": [], "Lomas de Zamora": [], "Malvinas Argentinas": [], Merlo: [], Moreno: [],
-    "Morón": [], Quilmes: [], "San Fernando": [], "San Isidro": [], "San Miguel": [], Tigre: [],
-    "Tres de Febrero": [], "Vicente López": [],
+    // 24 partidos del GBA
+    "Almirante Brown": ["Adrogué", "Burzaco", "Longchamps", "Rafael Calzada", "Claypole", "José Mármol", "Glew"],
+    Avellaneda: ["Sarandí", "Wilde", "Dock Sud", "Gerli", "Villa Domínico"],
+    Berazategui: ["Hudson", "Ranelagh", "Plátanos"],
+    "Esteban Echeverría": ["Monte Grande", "Luis Guillón", "9 de Abril", "El Jagüel"],
+    Ezeiza: ["Tristán Suárez", "Carlos Spegazzini", "La Unión"],
+    "Florencio Varela": ["Bosques", "Zeballos", "Villa Vatteone"],
+    "General San Martín": ["San Martín", "Villa Ballester", "José León Suárez", "Billinghurst", "Villa Lynch"],
+    Hurlingham: ["William C. Morris", "Villa Tesei"],
+    "Ituzaingó": ["Villa Udaondo"],
+    "José C. Paz": [],
+    "La Matanza": ["San Justo", "Ramos Mejía", "Lomas del Mirador", "Isidro Casanova", "González Catán", "Laferrere", "Tapiales", "Villa Madero", "Ciudad Evita", "Virrey del Pino"],
+    "Lanús": ["Remedios de Escalada", "Valentín Alsina", "Monte Chingolo"],
+    "Lomas de Zamora": ["Banfield", "Temperley", "Turdera", "Llavallol", "Ingeniero Budge", "Villa Fiorito"],
+    "Malvinas Argentinas": ["Grand Bourg", "Los Polvorines", "Tortuguitas", "Pablo Nogués"],
+    Merlo: ["Parque San Martín", "San Antonio de Padua", "Pontevedra"],
+    Moreno: ["Paso del Rey", "Francisco Álvarez", "La Reja", "Trujui"],
+    "Morón": ["Haedo", "Castelar", "El Palomar", "Villa Sarmiento"],
+    Quilmes: ["Bernal", "Ezpeleta", "San Francisco Solano", "Don Bosco"],
+    "San Fernando": ["Virreyes"],
+    "San Isidro": ["Martínez", "Acassuso", "Beccar", "Boulogne", "Villa Adelina"],
+    "San Miguel": ["Bella Vista", "Muñiz"],
+    Tigre: ["General Pacheco", "Gral. Pacheco", "Pacheco", "Don Torcuato", "El Talar", "Benavídez", "Troncos del Talar", "Rincón de Milberg"],
+    "Tres de Febrero": ["Caseros", "Ciudadela", "Santos Lugares", "Sáenz Peña", "Martín Coronado", "Pablo Podestá", "Loma Hermosa", "Villa Bosch"],
+    "Vicente López": ["Olivos", "Munro", "Villa Martelli", "La Lucila", "Carapachay"],
+    // Resto de la Región Metropolitana (AMBA ampliado)
+    "La Plata": ["City Bell", "Gonnet", "Tolosa", "Villa Elisa", "Los Hornos"],
+    Berisso: [], Ensenada: [],
+    Escobar: ["Belén de Escobar", "Garín", "Ingeniero Maschwitz", "Maquinista Savio"],
+    Pilar: ["Del Viso", "Presidente Derqui", "Villa Rosa", "Manzanares"],
+    "Presidente Perón": ["Guernica"],
+    "San Vicente": ["Alejandro Korn"],
+    "Cañuelas": [], "Marcos Paz": [], "General Rodríguez": [],
+    "Exaltación de la Cruz": ["Capilla del Señor"],
+    Campana: [], "Zárate": [], "Luján": ["Open Door", "Jáuregui"],
   },
 };
 
+/**
+ * Lee la configuración guardada. Formatos aceptados:
+ * - nuevo: {"zone": "Buenos Aires", "CABA": [...], "GBA": {...}} (CABA/GBA opcionales, se suman al nomenclador interno)
+ * - viejo: {"CABA": [...], "GBA": {...}} sin "zone".
+ */
 export function parseTerritory(raw: unknown): Territory {
-  const t = raw as Partial<Territory> | null;
-  if (!t || !Array.isArray(t.CABA) || typeof t.GBA !== "object" || t.GBA === null) return DEFAULT_TERRITORY;
-  const gba: Record<string, string[]> = {};
-  for (const [k, v] of Object.entries(t.GBA)) gba[k] = Array.isArray(v) ? v.map(String) : [];
-  return { CABA: t.CABA.map(String), GBA: gba };
+  const t = (raw && typeof raw === "object" ? raw : {}) as { zone?: unknown; CABA?: unknown; GBA?: unknown };
+  const zone = typeof t.zone === "string" && t.zone.trim() ? t.zone.trim().slice(0, 200) : DEFAULT_ZONE;
+  const caba = new Set(DEFAULT_TERRITORY.CABA);
+  if (Array.isArray(t.CABA)) for (const a of t.CABA) caba.add(String(a));
+  const gba: Record<string, string[]> = Object.fromEntries(Object.entries(DEFAULT_TERRITORY.GBA).map(([k, v]) => [k, [...v]]));
+  if (t.GBA && typeof t.GBA === "object") {
+    for (const [k, v] of Object.entries(t.GBA as Record<string, unknown>)) {
+      const extra = Array.isArray(v) ? v.map(String) : [];
+      gba[k] = [...new Set([...(gba[k] ?? []), ...extra])];
+    }
+  }
+  return { zone, CABA: [...caba], GBA: gba };
 }

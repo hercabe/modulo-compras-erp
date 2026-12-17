@@ -295,9 +295,10 @@ Agrega, sin borrar nada:
 | `pwa_erp_run_status(run)` | Estado mínimo para que un paso decida no actuar. |
 | `pwa_erp_request_follow_up_selection(supplier, po_line_ids[], new_revision)` | Reclamo de entregas sobre los renglones elegidos (solo saldo pendiente); el snapshot se revalida al publicar. |
 | `pwa_erp_gmail_save/get/delete_credentials`, `pwa_erp_gmail_status` | Credencial Gmail cifrada en `pwa_erp_private.gmail_credentials`. Guardar/leer/borrar: solo service role. `status` (conectado, email, fecha) para el docente; nunca devuelve el token. |
-| `pwa_erp_settings.sourcing_max_candidates/searches/fetches`, `territory` | Límites de búsqueda y territorio CABA/GBA (partidos y alias), editables por el docente. |
+| `pwa_erp_settings.sourcing_max_candidates/searches/fetches`, `territory` | Límites de búsqueda y zona, editables por el docente. Desde `20261218120000`, `territory.zone` es la zona de búsqueda en texto libre (p. ej. "Buenos Aires") que recibe la IA; `CABA`/`GBA` son alias opcionales que se suman al nomenclador interno (CABA + conurbano/AMBA) usado para verificar el domicilio. |
+| Migración `20261218130000_pwa_erp_sourcing_simpler` | La aprobación de un renglón exige zona `verified` o `unverified` (antes solo `verified`); `out_of_scope` o proveedor con jurisdicción `other` sigue bloqueado. Hasta 20 candidatos; defaults 10 candidatos / 15 búsquedas / 25 lecturas. |
 | `pwa_erp_suppliers.website_domain` (generada) | Deduplicación de proveedores reales por dominio. |
-| Tipos de evento `runtime_dispatched`, `runtime_dispatch_failed`, `tool_call`, `warning` | Bitácora visible de cada ejecución. |
+| Tipos de evento `runtime_dispatched`, `runtime_dispatch_failed`, `tool_call`, `warning` | Bitácora visible de cada ejecución. `pwa_erp_add_run_event` acepta `tool_call`/`warning` desde la migración `20261218120000`. |
 
 Arquitectura (Next.js 16 + Vercel Workflow SDK):
 

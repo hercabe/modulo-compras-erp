@@ -57,7 +57,7 @@ export function webTools(limits: ResearchLimits): Anthropic.ToolUnion[] {
       type: "web_fetch_20260318",
       name: "web_fetch",
       max_uses: limits.maxFetches,
-      max_content_tokens: 8000,
+      max_content_tokens: 5000, // contacto/sucursales y fichas de producto: alcanza y permite leer más proveedores
     },
   ];
 }

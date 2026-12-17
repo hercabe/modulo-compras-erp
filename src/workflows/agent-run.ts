@@ -116,7 +116,7 @@ async function handle(runId: string, worker: string, step: string, err: unknown)
   if (isLostLease(err)) throw new FatalError(`La ejecución fue cancelada, reasignada o reiniciada (${step}).`);
   const definitive =
     err instanceof MissingConfigError || err instanceof AiRefusalError || !isRetryableAiError(err) && !isTransientDb(err);
-  const message = err instanceof Error ? err.message : String(err);
+  const message = errorText(err);
   if (definitive) {
     await completeRun({
       runId, worker, status: "failed", retryable: false, provider: AI_PROVIDER, model: aiModel(),
@@ -127,6 +127,17 @@ async function handle(runId: string, worker: string, step: string, err: unknown)
   }
   await event(runId, worker, "warning", step, `Error transitorio, se reintenta: ${message.slice(0, 300)}`).catch(() => undefined);
   throw err;
+}
+
+/** Texto legible de un error (los de Supabase/PostgREST son objetos planos, no Error). */
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object") {
+    const e = err as { message?: unknown; details?: unknown; code?: unknown };
+    if (typeof e.message === "string") return [e.message, e.details, e.code ? `(${e.code})` : null].filter(Boolean).join(" ");
+    try { return JSON.stringify(err).slice(0, 500); } catch { /* sigue */ }
+  }
+  return String(err);
 }
 
 function isTransientDb(err: unknown): boolean {
@@ -148,9 +159,9 @@ async function sourcingSettings(scenarioId: string) {
   void scenarioId;
   return {
     territory: parseTerritory(s?.territory),
-    maxCandidates: s?.sourcing_max_candidates ?? 5,
-    maxSearches: s?.sourcing_max_searches ?? 8,
-    maxFetches: s?.sourcing_max_fetches ?? 10,
+    maxCandidates: s?.sourcing_max_candidates ?? 10,
+    maxSearches: s?.sourcing_max_searches ?? 15,
+    maxFetches: s?.sourcing_max_fetches ?? 25,
   };
 }
 
@@ -179,7 +190,7 @@ async function sourcingResearchTurnStep(
     await event(runId, worker, "tool_call", "research",
       `Turno ${turn + 1}: ${res.usage.searches} búsquedas; ${corpus.fetched.length} páginas leídas en total`,
       { fetched: corpus.fetched.map((p) => ({ url: p.url, retrieved_at: p.retrievedAt })).slice(0, 40), input_tokens: res.usage.input, output_tokens: res.usage.output },
-      Date.now() - t0);
+      Date.now() - t0).catch(() => undefined); // la bitácora nunca debe hacer perder la investigación
     return { ok: true, data: { messages: next, containerId: res.containerId, done: res.stopReason !== "pause_turn" } };
   } catch (err) {
     return handle(runId, worker, "research", err);
@@ -196,7 +207,7 @@ async function sourcingExtractStep(runId: string, worker: string, transcript: An
     const snap = ctx.snapshot as unknown as RequisitionSnapshot;
     const { corpus, notes } = corpusFromTranscript(transcript);
     if (corpus.fetched.length === 0) {
-      await event(runId, worker, "warning", "extract", "No se leyó ninguna página: no hay evidencia para recomendar proveedores");
+      await event(runId, worker, "warning", "extract", "No se leyó ninguna página: no hay evidencia para recomendar proveedores").catch(() => undefined);
     }
     const t0 = Date.now();
     const ex = await extractCandidates(snap, corpus, notes, cfg.maxCandidates);
@@ -297,7 +308,7 @@ async function rfqDraftingStep(runId: string, worker: string, offline: boolean) 
   try {
     const snap = ctx.snapshot as unknown as Parameters<typeof draftRfqEmails>[0];
     const res = await draftRfqEmails(snap, !offline);
-    for (const s of res.skipped) await event(runId, worker, "warning", "draft", `${s.supplier}: ${s.reason}`);
+    for (const s of res.skipped) await event(runId, worker, "warning", "draft", `${s.supplier}: ${s.reason}`).catch(() => undefined);
     await event(runId, worker, "step_finished", "draft",
       `${res.drafts.length} correos preparados${res.aiUsed ? " (apertura/cierre redactados con IA)" : " (plantilla sin IA)"}`,
       { prompt_version: MAIL_PROMPT_VERSION, skipped: res.skipped });
