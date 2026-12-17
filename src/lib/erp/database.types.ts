@@ -2293,6 +2293,7 @@ export type Database = {
       pwa_erp_set_comparison_comment: { Args: { p_comparison_id: string; p_run_id: string; p_worker: string; p_comment: string }; Returns: Database["public"]["Tables"]["pwa_erp_comparisons"]["Row"] };
       pwa_erp_set_scenario_clock: { Args: { p_scenario_id: string; p_mode: string; p_business_at?: string; p_expected_version?: number }; Returns: Database["public"]["Tables"]["pwa_erp_scenarios"]["Row"] };
       pwa_erp_submit_requisition: { Args: { p_requisition_id: string; p_expected_version: number; p_idempotency_key: string }; Returns: Json };
+      pwa_erp_sync_rfq_invitations: { Args: { p_rfq_id: string }; Returns: Json };
       pwa_erp_void_receipt: { Args: { p_receipt_id: string; p_expected_version: number; p_reason: string }; Returns: Database["public"]["Tables"]["pwa_erp_receipts"]["Row"] };
     };
     Enums: Record<string, never>;

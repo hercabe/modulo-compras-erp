@@ -9,7 +9,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { Dynamic } from "@/components/page-shell";
 import { MailDraftList } from "../mail-drafts";
 import {
-  cancelRfq, confirmSent, createRfqFromGroup, createRfqFromRequisition, markSentSimulated, reopenRfq, requestDrafts,
+  cancelRfq, confirmSent, createRfqFromGroup, createRfqFromRequisition, markSentSimulated, reopenRfq, requestDrafts, syncInvitations,
 } from "./actions";
 
 export const metadata: Metadata = { title: "Agente 2 · Pedidos de cotización" };
@@ -108,10 +108,16 @@ async function RfqDetail({ rfqId }: { rfqId: string }) {
             return <li key={i.id}>{s?.name} — {i.contact_email ?? <Badge tone="red">sin contacto: no se redacta</Badge>} {s ? <Status kind="origin" value={s.origin} /> : null}</li>;
           })}
         </ul>
-        {missingContact.length ? <Notice tone="amber">Hay proveedores sin contacto verificado: no se crea borrador para ellos.</Notice> : null}
+        {missingContact.length ? (
+          <Notice tone="amber">
+            {missingContact.length} proveedor/es sin email: no se les redacta correo y no bloquean el RFQ. Para incluirlos, cargá el contacto en{" "}
+            <Link className="underline" href="/agentes/proveedores">Agente 1 · Proveedores</Link> («Cargar contacto verificado») y volvé a redactar: el email se toma solo.
+          </Notice>
+        ) : null}
         <div className="mt-4 flex flex-wrap items-start gap-3 border-t border-slate-100 pt-3">
           {rfq.status === "draft" ? (
             <>
+              <ActionForm action={syncInvitations} hidden={{ rfq_id: rfq.id }} submitLabel="Sumar proveedores aprobados" />
               <ActionForm action={requestDrafts} hidden={{ rfq_id: rfq.id, version: rfq.version }} submitLabel={current.length ? "Volver a redactar (nueva versión)" : "Redactar correos (Agente 2)"} variant="primary" />
               <ActionForm action={markSentSimulated} hidden={{ rfq_id: rfq.id, version: rfq.version }} submitLabel="Marcar envío simulado" confirm="Marca el RFQ como enviado en forma simulada (no envía correos). ¿Continuar?" />
             </>

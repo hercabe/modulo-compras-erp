@@ -307,12 +307,21 @@ async function rfqDraftingStep(runId: string, worker: string, offline: boolean) 
   if (!ctx) return;
   try {
     const snap = ctx.snapshot as unknown as Parameters<typeof draftRfqEmails>[0];
-    const res = await draftRfqEmails(snap, !offline);
+    // Los proveedores que ya tienen su borrador en Gmail (o en curso) no se vuelven a redactar:
+    // así, sumar un proveedor o cargar un email no duplica los borradores existentes.
+    const db = createAdminClient();
+    const { data: live } = await db.from("pwa_erp_mail_drafts").select("supplier_id")
+      .eq("rfq_id", ctx.entityId!).eq("kind", "rfq").in("status", ["creating", "created", "needs_reconciliation"]);
+    const inGmail = new Set((live ?? []).map((d) => d.supplier_id));
+    const pending = { ...snap, invitations: snap.invitations.filter((i) => !inGmail.has(i.supplier_id)) };
+    for (const i of snap.invitations.filter((x) => inGmail.has(x.supplier_id))) {
+      await event(runId, worker, "note", "draft", `${i.supplier_name}: ya tiene su borrador en Gmail, no se vuelve a redactar`).catch(() => undefined);
+    }
+    const res = await draftRfqEmails(pending, !offline);
     for (const s of res.skipped) await event(runId, worker, "warning", "draft", `${s.supplier}: ${s.reason}`).catch(() => undefined);
     await event(runId, worker, "step_finished", "draft",
       `${res.drafts.length} correos preparados${res.aiUsed ? " (apertura/cierre redactados con IA)" : " (plantilla sin IA)"}`,
       { prompt_version: MAIL_PROMPT_VERSION, skipped: res.skipped });
-    const db = createAdminClient();
     const { data, error } = await db.rpc("pwa_erp_publish_mail_drafts", { p_run_id: runId, p_worker: worker, p_drafts: res.drafts as unknown as Json });
     if (error) throw error;
     await completeOk(runId, worker, data as { status: string }, offline ? "offline" : "real");

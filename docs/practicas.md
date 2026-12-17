@@ -41,6 +41,7 @@ Antes de cada clase:
 **Revisión (6').**
 - Un correo por proveedor; cada uno incluye solo los renglones aprobados para ese proveedor. Editar asunto o cuerpo y "Guardar cambios".
 - Con Gmail conectado: "Crear borrador en Gmail" → "Abrir borradores de Gmail" para verlo allá. Si hubo un corte, "Verificar en Gmail" reconcilia por marcador sin duplicar.
+- Proveedores sin email: no se les redacta y no bloquean. Si después se carga el contacto (Agente 1 → «Cargar contacto verificado») basta con volver a redactar. Si se aprueban proveedores nuevos después de crear el RFQ: «Sumar proveedores aprobados» y redactar (los que ya tienen borrador en Gmail no se duplican).
 - Sin Gmail: "Marcar envío simulado". Con todos los borradores creados en Gmail (estado *borradores listos*), el docente envía desde Gmail a mano y registra "Confirmar envío manual".
 
 **Discusión (4').** ¿Qué información mínima necesita el proveedor para cotizar comparable (cantidad, unidad, base de precio, IVA, plazo, lugar)? ¿Por qué FIC-DELTA no recibe la caja?

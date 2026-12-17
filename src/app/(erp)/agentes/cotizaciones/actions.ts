@@ -14,6 +14,13 @@ function baLocalToIso(v: string): string | null {
   return `${v}:00-03:00`;
 }
 
+function syncSummary(r: { emails_updated: number; suppliers_added: number }): string {
+  const parts = [];
+  if (r.suppliers_added) parts.push(`${r.suppliers_added} proveedor/es aprobados sumados`);
+  if (r.emails_updated) parts.push(`${r.emails_updated} email/s de contacto actualizados`);
+  return parts.length ? `${parts.join(" y ")}.` : "sin proveedores ni emails nuevos.";
+}
+
 type Approved = Map<string, Set<string>>; // supplier_id → requisition_line_ids aprobados vigentes
 
 async function approvedSuppliers(owner: Owner, reqLineIds: string[]): Promise<Approved> {
@@ -40,6 +47,20 @@ export const createRfqFromRequisition: FormAction = async (_p, form) =>
     if (!deadline) return invalid("Indicá fecha y hora de vencimiento.");
     const { data: req } = await owner.db.from("pwa_erp_requisitions").select("id, number, requirements_version, destination").eq("id", reqId).eq("scenario_id", scenario.id).maybeSingle();
     if (!req) return invalid("Requisición inexistente.");
+    // Si ya existe el RFQ de esta requisición, se reutiliza y se actualizan sus invitados
+    // (emails cargados después y proveedores aprobados después).
+    const { data: existing } = await owner.db.from("pwa_erp_rfqs").select("id, number, status")
+      .eq("scenario_id", scenario.id).eq("create_idempotency_key", `rfq:req:${req.id}:v${req.requirements_version}`).maybeSingle();
+    if (existing && existing.status !== "cancelled") {
+      if (existing.status !== "draft") {
+        return ok(`Ya existe ${existing.number} (${existing.status}). Para sumar proveedores, reabrilo.`, { href: `/agentes/cotizaciones?rfq=${existing.id}` });
+      }
+      const { data: sync, error: syncErr } = await owner.db.rpc("pwa_erp_sync_rfq_invitations", { p_rfq_id: existing.id });
+      if (syncErr) throw syncErr;
+      const r = sync as { emails_updated: number; suppliers_added: number };
+      refresh();
+      return ok(`Se reutiliza ${existing.number}: ${syncSummary(r)} Siguiente paso: redactar los correos.`, { href: `/agentes/cotizaciones?rfq=${existing.id}` });
+    }
     const { data: avail } = await owner.db.from("pwa_erp_v_requisition_line_availability").select("requisition_line_id, line_no, available, line_status").eq("requisition_id", reqId).order("line_no");
     const lines = (avail ?? []).filter((a) => a.line_status === "active" && Number(a.available) > 0);
     if (!lines.length) return invalid("La requisición no tiene cantidades disponibles (ya están en otro RFQ, plan u OC).");
@@ -96,15 +117,28 @@ export const createRfqFromGroup: FormAction = async (_p, form) =>
     return ok(`RFQ ${rfq.number} creado desde el grupo.`, { href: `/agentes/cotizaciones?rfq=${rfq.id}` });
   });
 
+/** Suma al RFQ en borrador los proveedores aprobados después y completa emails cargados después. */
+export const syncInvitations: FormAction = async (_p, form) =>
+  ownerAction(async ({ owner }) => {
+    const { data, error } = await owner.db.rpc("pwa_erp_sync_rfq_invitations", { p_rfq_id: str(form, "rfq_id") });
+    if (error) throw error;
+    refresh();
+    return ok(`Invitados actualizados: ${syncSummary(data as { emails_updated: number; suppliers_added: number })} Siguiente paso: redactar los correos.`);
+  });
+
 /** Agente 2: redactar un correo por proveedor (no crea nada en Gmail). */
 export const requestDrafts: FormAction = async (_p, form) =>
   ownerAction(async ({ owner }) => {
     const { data, error } = await owner.db.rpc("pwa_erp_request_rfq_drafts", { p_rfq_id: str(form, "rfq_id"), p_expected_version: int(form, "version") });
     if (error) throw error;
-    const res = data as { run_id: string; created: boolean };
+    const res = data as { run_id: string; created: boolean; emails_updated: number; suppliers_added: number; without_email: number };
     if (res.created) await dispatchRun(res.run_id, owner.db);
     refresh();
-    return ok(res.created ? "Redacción iniciada." : "Ya existe una redacción para esta versión del RFQ: se reutiliza.", { runId: res.run_id });
+    const missing = res.without_email ? ` ${res.without_email} proveedor/es siguen sin email: cargá el contacto en Agente 1 · Proveedores y volvé a redactar.` : "";
+    if (!res.created) {
+      return ok(`No hubo cambios desde la última redacción (mismos proveedores y emails).${missing}`, { runId: res.run_id });
+    }
+    return ok(`Redacción iniciada. ${syncSummary(res)}${missing}`, { runId: res.run_id });
   });
 
 export const editDraft: FormAction = async (_p, form) =>

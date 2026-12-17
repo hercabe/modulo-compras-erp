@@ -195,6 +195,69 @@ describe("identidad de proveedores reales", () => {
   });
 });
 
+describe("RFQ: invitados sin email y proveedores aprobados después", () => {
+  test("cargar el email o aprobar otro proveedor después destraba la redacción sin duplicar", async () => {
+    const supplier = (code) => owner((c) => one(c, "select id from pwa_erp_suppliers where scenario_id = $1 and code = $2", [scenarioId, code]));
+    const beta = (await supplier("FIC-BETA")).id;
+    const delta = (await supplier("FIC-DELTA")).id;
+    const setContacts = (sid, active) => admin((c) => c.query("update pwa_erp_supplier_contacts set active = $2 where supplier_id = $1", [sid, active]));
+    const cand = (sid) => owner((c) => one(c,
+      `select c.id, c.version, c.requisition_id from pwa_erp_sourcing_candidates c
+        where c.scenario_id = $1 and c.supplier_id = $2 and c.status = 'pending_review' and c.is_current`, [scenarioId, sid]));
+    const candLines = (cid) => owner(async (c) => (await c.query(
+      "select requisition_line_id, technical_fit from pwa_erp_sourcing_candidate_lines where candidate_id = $1", [cid])).rows);
+
+    // 1. Proveedor aprobado SIN email, RFQ creado con él.
+    await setContacts(beta, false);
+    const cb = await cand(beta);
+    const bl = await candLines(cb.id);
+    await owner((c) => c.query("select pwa_erp_approve_sourcing($1, $2, $3::uuid[])", [cb.id, cb.version, bl.map((l) => l.requisition_line_id)]));
+    const rfq = await owner(async (c) => {
+      const avail = (await c.query(
+        `select requisition_line_id, available from pwa_erp_v_requisition_line_availability
+          where requisition_id = $1 and line_status = 'active' and available > 0 order by line_no`, [cb.requisition_id])).rows;
+      const payload = {
+        subject: "RFQ de prueba sin email", deadline_at: "2026-03-20T15:00:00Z",
+        lines: avail.map((a) => ({ sources: [{ requisition_line_id: a.requisition_line_id, quantity: a.available }] })),
+        invitations: [{ supplier_id: beta, selection_origin: "sourcing_approval", line_nos: avail.map((_, i) => i + 1) }],
+      };
+      return one(c, "select (r).id, (r).version from (select pwa_erp_create_rfq($1, $2::jsonb, 'rfq:test:sin-email') r) x", [scenarioId, JSON.stringify(payload)]);
+    });
+    const draftsFor = () => owner((c) => one(c, "select pwa_erp_request_rfq_drafts($1, $2) r", [rfq.id, rfq.version]));
+    await expectError(draftsFor(), "P0001", /Ningún proveedor invitado tiene email/);
+
+    // 2. Después: se carga el email de BETA y se aprueba DELTA (solo el renglón que cumple).
+    await setContacts(beta, true);
+    const cd = await cand(delta);
+    const dl = (await candLines(cd.id)).filter((l) => l.technical_fit === "compliant");
+    await owner((c) => c.query("select pwa_erp_approve_sourcing($1, $2, $3::uuid[])", [cd.id, cd.version, dl.map((l) => l.requisition_line_id)]));
+
+    // Redactar solo completa emails: no suma proveedores por su cuenta.
+    const r = (await draftsFor()).r;
+    assert.equal(r.created, true);
+    assert.equal(r.emails_updated, 1);
+    assert.equal(r.suppliers_added, 0);
+    assert.equal(r.without_email, 0);
+    // El docente pide sumar a los aprobados después.
+    const sync = (await owner((c) => one(c, "select pwa_erp_sync_rfq_invitations($1) r", [rfq.id]))).r;
+    assert.equal(sync.suppliers_added, 1);
+    assert.equal(sync.emails_updated, 0);
+    const invs = await owner(async (c) => (await c.query(
+      `select i.supplier_id, i.contact_email, count(il.id)::int as n from pwa_erp_rfq_invitations i
+         join pwa_erp_rfq_invitation_lines il on il.invitation_id = i.id
+        where i.rfq_id = $1 group by 1, 2`, [rfq.id])).rows);
+    assert.equal(invs.length, 2);
+    assert.ok(invs.every((i) => i.contact_email), "todos los invitados tienen email");
+    assert.equal(invs.find((i) => i.supplier_id === delta).n, dl.length, "DELTA solo en los renglones aprobados");
+
+    // 3. Con el proveedor nuevo, redactar crea otra redacción; repetir sin cambios la reutiliza.
+    assert.equal((await draftsFor()).r.created, true);
+    const again = (await draftsFor()).r;
+    assert.equal(again.created, false);
+    assert.equal((await owner((c) => one(c, "select pwa_erp_sync_rfq_invitations($1) r", [rfq.id]))).r.suppliers_added, 0);
+  });
+});
+
 describe("planificación: aprobaciones concurrentes", () => {
   /** Encola, toma y publica un plan con un grupo que reserva TODO lo disponible de un renglón. */
   async function proposeFullPlan(key, line) {
