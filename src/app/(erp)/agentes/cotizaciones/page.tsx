@@ -20,7 +20,7 @@ function plusDaysLocal(iso: string, days: number) {
   return `${d.toISOString().slice(0, 10)}T12:00`;
 }
 
-async function Content({ searchParams }: { searchParams: Promise<{ rfq?: string }> }) {
+async function Content({ searchParams }: { searchParams: Promise<{ rfq?: string; req?: string }> }) {
   const { db, scenario, businessNow } = await pageContext();
   const sp = await searchParams;
   const defDeadline = plusDaysLocal(businessNow, 7);
@@ -29,15 +29,41 @@ async function Content({ searchParams }: { searchParams: Promise<{ rfq?: string 
     db.from("pwa_erp_plan_groups").select("id, title, unit, plan:pwa_erp_purchase_plans!inner(number, status)").eq("scenario_id", scenario.id).eq("plan.status", "approved"),
     db.from("pwa_erp_rfqs").select("id, number, revision, subject, status, deadline_at, origin, version").eq("scenario_id", scenario.id).in("status", ["draft", "drafts_ready", "sent_simulated", "sent_confirmed"]).order("created_at", { ascending: false }).limit(100),
   ]);
-  const rfq = (rfqs ?? []).find((r) => r.id === sp.rfq) ?? (rfqs ?? []).find((r) => r.status === "draft" || r.status === "drafts_ready") ?? null;
+  // Si se llega desde el Agente 1 con ?req=, se abre el RFQ de esa requisición (si ya existe)
+  // o se deja preseleccionada en «Crear RFQ desde requisición lista».
+  const { data: fromReq } = sp.req
+    ? await db.from("pwa_erp_requisitions").select("id, number, status, requirements_version").eq("id", sp.req).eq("scenario_id", scenario.id).maybeSingle()
+    : { data: null };
+  const { data: reqRfq } = fromReq
+    ? await db.from("pwa_erp_rfqs").select("id, number, status").eq("scenario_id", scenario.id)
+        .eq("create_idempotency_key", `rfq:req:${fromReq.id}:v${fromReq.requirements_version}`).neq("status", "cancelled").maybeSingle()
+    : { data: null };
+  const reqIsReady = !!fromReq && (ready ?? []).some((r) => r.id === fromReq.id);
+  const rfq = (rfqs ?? []).find((r) => r.id === sp.rfq)
+    ?? (reqRfq ? (rfqs ?? []).find((r) => r.id === reqRfq.id) : undefined)
+    ?? (rfqs ?? []).find((r) => r.status === "draft" || r.status === "drafts_ready") ?? null;
 
   return (
     <>
+      {fromReq ? (
+        reqRfq ? (
+          <Notice tone="blue">
+            {fromReq.number} ya tiene el {reqRfq.number} ({reqRfq.status}). Se muestra abajo: {reqRfq.status === "draft" ? "redactá los correos en borrador desde ahí." : "revisá su estado y los borradores."}
+          </Notice>
+        ) : reqIsReady ? (
+          <Notice tone="green">{fromReq.number} está lista: completá el vencimiento y creá el RFQ. Después vas a poder redactar los correos en borrador.</Notice>
+        ) : (
+          <Notice tone="amber">
+            {fromReq.number} todavía no tiene proveedor aprobado en todos sus renglones (estado: {fromReq.status}). Volvé al{" "}
+            <Link className="underline" href={`/agentes/proveedores?req=${fromReq.id}`}>Agente 1</Link> para aprobar los que faltan.
+          </Notice>
+        )
+      ) : null}
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Crear RFQ desde requisición lista">
           {ready?.length ? (
             <ActionForm action={createRfqFromRequisition} submitLabel="Crear o reutilizar RFQ" variant="primary" className="grid gap-2 text-sm">
-              <select name="requisition_id" className={inputClass}>{ready.map((r) => <option key={r.id} value={r.id}>{r.number} · {r.destination}</option>)}</select>
+              <select name="requisition_id" defaultValue={reqIsReady ? fromReq!.id : undefined} className={inputClass}>{ready.map((r) => <option key={r.id} value={r.id}>{r.number} · {r.destination}</option>)}</select>
               <input name="subject" placeholder="Asunto (opcional)" className={inputClass} />
               <label className="text-xs text-slate-600">Vencimiento (hora de Buenos Aires)
                 <input name="deadline" type="datetime-local" defaultValue={defDeadline} className={inputClass} required />
@@ -160,7 +186,7 @@ export default function Page({ searchParams }: PageProps<"/agentes/cotizaciones"
       />
       <AgentChat agent="cotizaciones" title="Chat · Agente 2" />
       <Dynamic>
-        <Content searchParams={searchParams as Promise<{ rfq?: string }>} />
+        <Content searchParams={searchParams as Promise<{ rfq?: string; req?: string }>} />
       </Dynamic>
     </>
   );

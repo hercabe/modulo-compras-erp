@@ -168,7 +168,12 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
   const primary = (cands ?? []).filter((c) => zoneRank(c) < 2).sort((a, b) => zoneRank(a) - zoneRank(b));
   const secondary = (cands ?? []).filter((c) => zoneRank(c) === 2);
   const run = runs?.[0];
-  const head = ["Empresa", "Ubicación", "Ítems", "Compatibilidad", "Web y producto", "Contacto verificado", "Criterios y evidencia"];
+  const activeLines = (rlines ?? []).filter((l) => l.status === "active");
+  const approvedLineIds = new Set((clines ?? []).filter((l) => !l.invalidated_at && l.approval_status === "approved").map((l) => l.requisition_line_id));
+  const approvedCount = activeLines.filter((l) => approvedLineIds.has(l.id)).length;
+  const rfqHref = `/agentes/cotizaciones?req=${req.id}`;
+  const readyForRfq = req.status === "ready_for_rfq" || (activeLines.length > 0 && approvedCount === activeLines.length);
+  const head =["Empresa", "Ubicación", "Ítems", "Compatibilidad", "Web y producto", "Contacto verificado", "Criterios y evidencia"];
   const rows = (list: Cand[]) =>
     list.map((c) => {
       const sup = supMap.get(c.supplier_id);
@@ -188,6 +193,7 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
           </label>
           <button className={btnClass("secondary")} type="submit">Ver</button>
           <Link className="self-center text-xs underline" href={`/erp/requisiciones/${req.id}`}>Detalle de la requisición</Link>
+          <Link className="self-center text-xs underline" href={rfqHref}>Ir al RFQ (Agente 2) →</Link>
         </form>
         <p className="mt-3 text-xs text-slate-600">
           Renglones: {(rlines ?? []).filter((l) => l.status === "active").map((l) => `#${l.line_no} ${l.description.slice(0, 40)}`).join(" · ")}
@@ -210,6 +216,18 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
           <Table head={head} dense>{rows(secondary)}</Table>
         </Card>
       ) : null}
+      <Card title="Siguiente paso · Pedido de cotización">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="text-slate-700">
+            {readyForRfq
+              ? `Renglones con proveedor aprobado: ${approvedCount} de ${activeLines.length}. Ya podés crear el RFQ de ${req.number} y redactar los correos en borrador.`
+              : `Renglones con proveedor aprobado: ${approvedCount} de ${activeLines.length}. Para crear el RFQ todos los renglones necesitan al menos un proveedor aprobado.`}
+          </p>
+          <LinkButton href={rfqHref} variant={readyForRfq ? "primary" : "secondary"}>
+            Continuar con el RFQ y los borradores (Agente 2) →
+          </LinkButton>
+        </div>
+      </Card>
     </>
   );
 }
