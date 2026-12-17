@@ -1,76 +1,128 @@
 # Módulo de Compras · ERP didáctico (demo ficticia)
 
-Next.js 16 + Supabase. Este README cubre **solo la capa de datos** (prompt 1). Pantallas, agentes reales y Gmail quedan para el prompt 2.
-Contrato completo (diagramas, diccionario, estados, RPC, permisos, `agent_runs`): [docs/erp-data-contract.md](docs/erp-data-contract.md).
+App para talleres de Compras: el docente opera un ERP ficticio de bienes físicos (ARS, es-AR, hora de Buenos Aires) con 5 agentes de IA. Next.js 16.5 + Supabase + Vercel Workflow SDK + Claude (Anthropic) + Gmail (**solo borradores**).
 
-## Estado
+- Contrato de datos (tablas, estados, RPC, permisos, runtime): [docs/erp-data-contract.md](docs/erp-data-contract.md)
+- Guías de práctica (5 recorridos de 20 min): [docs/practicas.md](docs/practicas.md)
+- Configurar Google Cloud para Gmail: [docs/google-cloud-gmail.md](docs/google-cloud-gmail.md)
 
-| | Qué |
+## Qué hay
+
+| Ruta | Para qué |
 |---|---|
-| **Escrito** | 18 migraciones en `supabase/migrations/` (39 tablas `pwa_erp_*`, 3 vistas, 51 RPC públicas, esquema privado `pwa_erp_private`), seed didáctico idempotente (RPC), scripts de seed/importación/tipos, tipos TS generados, 29 pruebas de integridad, documentación. |
-| **Ejecutado** | Todo sobre **PostgreSQL 17 local embebido** (con roles y `auth` simulados como en Supabase): migraciones aplicadas sin errores, `npm run test:db` 29/29 OK, importación del Excel real (9.447 filas) en una base local, `tsc` y `eslint` sin errores. |
-| **Pendiente** | **Nada se aplicó al proyecto Supabase remoto** (`umxsiypamzvquqnjorzv`): no hay credenciales de base ni clave secreta en el entorno (la clave publicable no permite inspeccionar ni modificar el esquema). Tampoco se inspeccionó ni se borró ninguna tabla existente allí. Ver "Aplicar en Supabase". |
+| `/erp` | Tablero. Al entrar revisa vencidos (comparativas y ejecuciones pendientes de despacho), de forma idempotente. |
+| `/solicitar-compra` | Requisición con renglones técnicos (borrador / enviar). Enviar dispara la búsqueda de proveedores. |
+| `/erp/requisiciones` | Listado, detalle, revisión por renglón (nueva versión → nueva búsqueda), cancelación. |
+| `/agentes/proveedores` | Agente 1: candidatos reales CABA/GBA con evidencia de páginas oficiales; aprobación por renglón. |
+| `/agentes/cotizaciones` | Agente 2: RFQ y un correo por proveedor; borrador en Gmail; envío simulado o confirmado a mano. |
+| `/agentes/planificacion` | Agente 3: agrupaciones compatibles con filtros; aprobar, rechazar, ajustar, convertir en RFQ. |
+| `/agentes/entregas` | Agente 4: reclamo solo del saldo pendiente de OC atrasadas, un correo por proveedor. |
+| `/agentes/comparativas` | Agente 5: matriz numérica determinística + comentario de IA (máx. 5 puntos, sin ganador global). |
+| `/erp/ofertas` | Carga manual de ofertas e importación del Excel (staging + asistente de promoción). |
+| `/erp/ordenes-compra` | Adjudicación por renglón, recepciones parciales, anulación. |
+| `/configuracion` | Escenarios (seed/reinicio), reloj de negocio, límites de búsqueda y territorio, conexión Gmail, estado de integraciones. |
 
 ## Requisitos
 
-- Node 20+ y npm. `npm install` (incluye `embedded-postgres` para las pruebas; no necesita Docker).
-- `.env.local` (no versionado), basado en `.env.example`:
-  - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: navegador.
-  - `SUPABASE_SECRET_KEY`: **solo servidor** (scripts y futuro trabajador). Nunca `NEXT_PUBLIC_`.
-  - `PWA_ERP_PG_URL` (opcional): conexión Postgres directa para los scripts.
+- Node 20+ (las pruebas unitarias usan *type stripping*: Node 23.6+), npm.
+- Proyecto Supabase con las migraciones aplicadas (ver abajo) y un usuario docente.
+- Para IA real: clave de Anthropic. Para Gmail: cliente OAuth de Google Cloud.
+
+## Variables de entorno
+
+Todo va en `.env.local` (no versionado; cada sección indica dónde obtener el valor). En Vercel, cargar las mismas variables. **Nunca** pegar secretos en issues, chats ni commits.
+
+| Variable | Dónde | Obligatoria | Uso |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | navegador + servidor | sí | Sesión del docente (RLS). Las únicas `NEXT_PUBLIC_`. |
+| `SUPABASE_SECRET_KEY` | solo servidor | para agentes y Gmail | Runtime de agentes (claim/lease/publicación) y credenciales Gmail. Sin ella la app funciona pero las ejecuciones quedan "sin despachar" con el motivo visible. |
+| `APP_BASE_URL` | servidor | recomendada | URL pública para el redirect OAuth. |
+| `APP_SIGNING_SECRET` | servidor | para Gmail | ≥ 32 caracteres; firma la cookie de estado OAuth. |
+| `ERP_AI_MODE` | servidor | no | `real` (por defecto) u `offline`. |
+| `ANTHROPIC_API_KEY` | servidor | modo real | Sin ella, los agentes fallan con "Falta configurar ANTHROPIC_API_KEY" (nunca pasan solos a fixtures). |
+| `ERP_AI_MODEL`, `ERP_AI_EFFORT` | servidor | no | Por defecto `claude-opus-5-5` y `medium`. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | servidor | para Gmail | Cliente OAuth "Aplicación web". |
+| `GOOGLE_OAUTH_REDIRECT_URI` | servidor | no | Por defecto `<APP_BASE_URL>/api/gmail/callback`. |
+| `GMAIL_TOKEN_ENCRYPTION_KEY`, `GMAIL_TOKEN_ENCRYPTION_KEY_ID` | servidor | para Gmail | 32 bytes base64 (AES-256-GCM) e id de clave (`k1`). |
+| `CRON_SECRET` | servidor | no | Habilita `GET /api/cron/sweep`. Sin ella esa ruta responde 404. |
+| `PWA_ERP_PG_URL` | scripts | no | Conexión Postgres directa para seed/importación por CLI. |
+
+Generar secretos localmente (no compartir la salida):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"   # GMAIL_TOKEN_ENCRYPTION_KEY
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))" # APP_SIGNING_SECRET y CRON_SECRET
+```
 
 ## Comandos
 
 ```bash
 npm install
-npm run test:db     # levanta Postgres 17 local, aplica migraciones y corre las pruebas de integridad
-npm run db:types    # regenera src/lib/erp/database.types.ts desde las migraciones
-npx tsc --noEmit && npx eslint src scripts tests
+npm run dev          # http://localhost:3000 (Workflow usa el "Local World" en .workflow-data/)
+npm run build        # incluye la compilación de workflows
+npm run typecheck    # tsc --noEmit
+npm run lint         # eslint
+npm run test:unit    # agentes, evidencia, formatos, guardas de seguridad (sin red)
+npm run test:db      # Postgres 17 embebido: migraciones + integridad + runtime (sin Docker)
+npm test             # unit + db
+npm run db:types     # regenera src/lib/erp/database.types.ts desde las migraciones
+npm run db:seed -- --date=2026-12-16 [--reset]
+npm run db:import -- --file=<ruta.xlsx> --scenario=IMPORT-HIST [--dry-run]
+npx workflow inspect runs   # ejecuciones durables locales
 ```
 
-## Aplicar en Supabase (pendiente; hacerlo en un proyecto exclusivo de la demo)
+## Supabase
 
-1. Verificar que el proyecto es de desarrollo/demo. Las migraciones **no borran nada**: solo crean objetos con prefijo `pwa_erp_`. Si ya existen tablas `pwa_erp_*` de un intento anterior, decidir explícitamente qué hacer antes de aplicar.
-2. Enlazar y aplicar (la CLI pide la contraseña de la base; no se guarda en el repo):
+1. Aplicar las migraciones pendientes (incluye `20261217120100_pwa_erp_runtime.sql`, del runtime de la app). Verificar primero que la CLI apunta al proyecto correcto:
    ```bash
-   npx supabase init            # solo si no existe supabase/config.toml
    npx supabase link --project-ref umxsiypamzvquqnjorzv
-   npx supabase db push --dry-run
-   npx supabase db push
+   npx supabase db push --remote --dry-run   # debe listar solo las migraciones nuevas
+   npx supabase db push --remote
    ```
-   Alternativa sin CLI: pegar cada archivo, en orden, en el SQL Editor.
-3. Auth → desactivar "Allow new users to sign up". Crear el usuario docente (Auth → Users → Add user).
-4. SQL Editor (rol administrador):
-   ```sql
-   select pwa_erp_private.admin_set_owner('<uuid-del-docente>');
-   select public.pwa_erp_seed_demo_scenario(current_date, 'DEMO-COMPRAS', false);
-   ```
-5. Tipos contra la base remota (opcional, para contrastar): `npx supabase gen types typescript --project-id umxsiypamzvquqnjorzv --schema public`.
+2. Auth → Sign In / Providers → desactivar **Allow new users to sign up**. Crear el usuario docente en Auth → Users.
+3. Si aún no se hizo: `select pwa_erp_private.admin_set_owner('<uuid-del-docente>');` en el SQL Editor.
+4. Entrar a la app → `/configuracion` → "Cargar / seleccionar demo DEMO-COMPRAS" (o `npm run db:seed`).
 
-## Seed y reinicio
+Solo el docente (owner) ve y opera datos: otro usuario autenticado ve 0 filas y no puede ejecutar acciones.
 
-```bash
-npm run db:seed -- --date=2026-12-16            # crea/actualiza el escenario DEMO-COMPRAS (idempotente)
-npm run db:seed -- --date=2026-12-16 --reset    # reinicia SOLO ese escenario semilla
-# contra Postgres directo: agregar --pg-url=postgres://...
-```
-El reinicio nunca toca escenarios importados, otros escenarios ni Gmail (informa cuántos borradores de Gmail quedaron sin tocar).
+## Deploy en Vercel (proyecto existente)
 
-## Importar el Excel histórico
+1. Settings → Environment Variables:
+   - Marcar **Enable access to System Environment Variables**. **Es indispensable**: Workflow detecta Vercel por `VERCEL_DEPLOYMENT_ID`; sin ese permiso cae al Local World y todas las ejecuciones fallan (sistema de archivos de solo lectura).
+   - Cargar las variables de la tabla anterior (Production y, si se usa, Preview). `APP_BASE_URL` = dominio de producción.
+2. Settings → Functions: Fluid Compute activado (por defecto). En Hobby la duración máxima por función es **300 s**; cada paso de agente está acotado por debajo de eso (cada turno de búsqueda: 240 s; la búsqueda se parte en hasta 4 turnos durables). La subida del Excel usa `maxDuration = 120`.
+3. `vercel deploy` (o push a la rama conectada). No requiere configuración extra de Workflow: usa el Vercel World y las ejecuciones se ven en el dashboard del proyecto (pestaña de Workflows/Observability) o con `vc workflow inspect runs`.
+4. En Google Cloud, agregar `https://<dominio>/api/gmail/callback` como URI de redirección autorizado.
 
-El archivo **no se versiona** (`*.xlsx`/`*.csv` en `.gitignore`). Crear antes el escenario destino (SQL Editor):
-```sql
-insert into public.pwa_erp_scenarios (code, name, origin) values ('IMPORT-HIST', 'Histórico importado', 'import');
-```
-```bash
-npm run db:import -- --file="$HOME/Downloads/00_cotizaciones_consolidado.xlsx" --scenario=IMPORT-HIST --dry-run
-npm run db:import -- --file="$HOME/Downloads/00_cotizaciones_consolidado.xlsx" --scenario=IMPORT-HIST
-```
-Todas las filas quedan en staging; solo ARS + rubros de bienes confirmados quedan elegibles. Luego, en SQL o desde la futura UI: `pwa_erp_import_confirm_default_categories`, `pwa_erp_import_set_category` (p. ej. "Limpieza"), `pwa_erp_import_resolve_revision` y `pwa_erp_import_promote_rfq` (asistente que arma un RFQ simulado). Reimportar el mismo archivo no duplica.
+### Latencia y recuperación sin cron
 
-## Seguridad
+- Cada acción que dispara un agente registra la ejecución en la base (outbox) **y** la despacha en el mismo request. Si el despacho falla, la ejecución queda "sin despachar" con el motivo.
+- La pantalla consulta `/api/runs/<id>` cada 2,5 s y se pausa con la pestaña oculta; el trabajo sigue en el servidor aunque se cierre la pestaña.
+- Recuperación sin cron: al entrar a `/erp` se hace un barrido idempotente (comparativas vencidas, ejecuciones sin despachar o con lease vencido, borradores de Gmail colgados). También: botón "Revisar vencidos" y botones "Reintentar" / "Reintentar inicio" en cada ejecución.
+- Cron opcional: con `CRON_SECRET` cargado, crear `vercel.json` con `{"crons":[{"path":"/api/cron/sweep","schedule":"0 11 * * *"}]}` (Vercel envía `Authorization: Bearer <CRON_SECRET>`). En Hobby solo se permite **una vez por día**, por eso la app no depende de él.
+- Latencias típicas (orientativas, no medidas en este entorno): búsqueda de proveedores 1–4 min; planificación, correos y comentario de comparativa 10–40 s; borrador en Gmail 1–3 s.
 
-- RLS en todas las tablas; `anon` sin acceso; otro usuario autenticado ve 0 filas; solo el docente opera.
-- Escrituras de negocio solo por RPC transaccionales; los triggers bloquean atajos directos.
-- Sin secretos en tablas públicas ni en migraciones. El token OAuth de Gmail irá cifrado en `pwa_erp_private.gmail_credentials` (sin acceso por Data API). La app solo crea borradores; nunca envía.
-- Proveedores `PRxxxx` del Excel: solo código histórico, sin nombre, ubicación ni email inventados. Proveedores de demo: "(ficticio)" con `@example.com`.
+## Costos (orientativos)
+
+| Servicio | Precio de referencia | Uso por práctica |
+|---|---|---|
+| Claude Opus 5.5 | USD 4 / 1M tokens de entrada, USD 20 / 1M de salida | Búsqueda: decenas a pocos cientos de miles de tokens (páginas leídas) → ≈ USD 0,5–2 por requisición. Correos/comparativa/plan: ≈ USD 0,02–0,15 c/u. |
+| Web search | USD 10 / 1.000 búsquedas | Máx. configurable (por defecto 8 por búsqueda) → ≤ USD 0,08. Web fetch no tiene recargo aparte de los tokens. |
+| Vercel (Hobby) / Workflow | Incluido con límites del plan | Verificar cuotas vigentes del plan. |
+| Supabase (Free) | USD 0 | Suficiente para la demo. |
+| Gmail API | Sin costo | Solo creación/lectura de borradores. |
+
+Para practicar sin costo de IA: `ERP_AI_MODE=offline` (proveedores ficticios rotulados y plantillas; la UI lo indica en el encabezado y en cada ejecución).
+
+## Seguridad (resumen)
+
+- Owner-only en todas las páginas, acciones y APIs; aislamiento por escenario (cookie validada contra RLS).
+- La clave secreta de Supabase se usa solo en el runtime del servidor, que valida el alcance (run, worker, lease, escenario) antes de actuar; nunca llega al navegador ni al modelo. Las herramientas del modelo son solo `web_search`/`web_fetch` (sin SQL, sin service role, sin envío).
+- Gmail: scope `gmail.compose`, OAuth con `state` + PKCE, refresh token cifrado (AES-256-GCM) en `pwa_erp_private`, sin acceso por Data API. **Nunca** se llama `messages.send` ni `drafts.send` (hay una prueba que lo verifica). No se llama a Gmail al cargar páginas, en el seed ni en el build.
+- URLs externas: solo `http(s)` a hosts públicos (protección SSRF); enlaces con `noopener noreferrer`.
+- Proveedores `PRxxxx` del Excel: solo código histórico. Proveedores de demo: "(ficticio)" con `@example.com`.
+- El Excel no se versiona ni se carga en cada render: se importa una vez a staging.
+
+## Estado de verificación
+
+Verificado localmente: `typecheck`, `lint`, `build`, pruebas unitarias y de base (Postgres embebido). **No** verificados en vivo: Gmail, Vercel, Anthropic ni la migración de runtime sobre el Supabase remoto.

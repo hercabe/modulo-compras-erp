@@ -50,3 +50,8 @@ next-env.d.ts
 # estado local de la CLI de Supabase
 supabase/.temp/
 supabase/.branches/
+
+# Vercel Workflow (mundo local de desarrollo)
+.workflow-data/
+/.swc
+src/app/.well-known/workflow/

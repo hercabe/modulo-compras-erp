@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Rutas generadas por el Workflow SDK.
+    "src/app/.well-known/workflow/**",
   ]),
 ]);
 

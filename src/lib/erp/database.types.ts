@@ -75,6 +75,10 @@ export type Database = {
           created_at: string;
           updated_at: string;
           version: number;
+          dispatch_status: string;
+          dispatched_at: string | null;
+          dispatch_attempts: number;
+          dispatch_error: string | null;
         };
         Insert: {
           id?: string;
@@ -108,6 +112,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          dispatch_status?: string;
+          dispatched_at?: string | null;
+          dispatch_attempts?: number;
+          dispatch_error?: string | null;
         };
         Update: {
           id?: string;
@@ -141,6 +149,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          dispatch_status?: string;
+          dispatched_at?: string | null;
+          dispatch_attempts?: number;
+          dispatch_error?: string | null;
         };
         Relationships: [];
       };
@@ -1789,6 +1801,10 @@ export type Database = {
           created_at: string;
           updated_at: string;
           version: number;
+          sourcing_max_candidates: number;
+          sourcing_max_searches: number;
+          sourcing_max_fetches: number;
+          territory: Json;
         };
         Insert: {
           id?: boolean;
@@ -1805,6 +1821,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          sourcing_max_candidates?: number;
+          sourcing_max_searches?: number;
+          sourcing_max_fetches?: number;
+          territory?: Json;
         };
         Update: {
           id?: boolean;
@@ -1821,6 +1841,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          sourcing_max_candidates?: number;
+          sourcing_max_searches?: number;
+          sourcing_max_fetches?: number;
+          territory?: Json;
         };
         Relationships: [];
       };
@@ -2098,6 +2122,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           version: number;
+          website_domain: string | null;
         };
         Insert: {
           id?: string;
@@ -2117,6 +2142,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          website_domain?: string | null;
         };
         Update: {
           id?: string;
@@ -2136,6 +2162,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           version?: number;
+          website_domain?: string | null;
         };
         Relationships: [];
       };
@@ -2219,6 +2246,7 @@ export type Database = {
       pwa_erp_cancel_requisition: { Args: { p_requisition_id: string; p_expected_version: number; p_reason: string }; Returns: Database["public"]["Tables"]["pwa_erp_requisitions"]["Row"] };
       pwa_erp_cancel_rfq: { Args: { p_rfq_id: string; p_expected_version: number; p_reason: string }; Returns: Database["public"]["Tables"]["pwa_erp_rfqs"]["Row"] };
       pwa_erp_claim_agent_run: { Args: { p_worker: string; p_agents?: string[]; p_scenario_id?: string; p_lease_seconds?: number }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"][] };
+      pwa_erp_claim_agent_run_by_id: { Args: { p_run_id: string; p_worker: string; p_lease_seconds?: number }; Returns: Json };
       pwa_erp_complete_agent_run: { Args: { p_run_id: string; p_worker: string; p_status: string; p_result_refs?: Json; p_provider?: string; p_model?: string; p_error_code?: string; p_error_message?: string; p_retryable?: boolean }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"] };
       pwa_erp_confirm_gmail_draft: { Args: { p_draft_id: string; p_marker: string; p_gmail_draft_id: string; p_gmail_message_id?: string; p_gmail_thread_id?: string }; Returns: Database["public"]["Tables"]["pwa_erp_mail_drafts"]["Row"] };
       pwa_erp_confirm_rfq_sent: { Args: { p_rfq_id: string; p_expected_version: number; p_sent_at?: string }; Returns: Database["public"]["Tables"]["pwa_erp_rfqs"]["Row"] };
@@ -2226,6 +2254,10 @@ export type Database = {
       pwa_erp_ensure_due_comparisons: { Args: { p_scenario_id: string }; Returns: { rfq_id: string | null; run_id: string | null; created: boolean | null; input_fingerprint: string | null }[] };
       pwa_erp_fail_gmail_draft: { Args: { p_draft_id: string; p_marker: string; p_outcome: string; p_error: string }; Returns: Database["public"]["Tables"]["pwa_erp_mail_drafts"]["Row"] };
       pwa_erp_flag_stuck_gmail_drafts: { Args: { p_scenario_id: string; p_older_than_seconds?: number }; Returns: number };
+      pwa_erp_gmail_delete_credentials: { Args: Record<PropertyKey, never>; Returns: boolean };
+      pwa_erp_gmail_get_credentials: { Args: Record<PropertyKey, never>; Returns: Json };
+      pwa_erp_gmail_save_credentials: { Args: { p_google_email: string; p_token_ciphertext_b64: string; p_key_id: string; p_scopes: string[] }; Returns: undefined };
+      pwa_erp_gmail_status: { Args: Record<PropertyKey, never>; Returns: Json };
       pwa_erp_grant_late_exception: { Args: { p_quote_id: string; p_expected_version: number; p_reason: string }; Returns: Database["public"]["Tables"]["pwa_erp_supplier_quotes"]["Row"] };
       pwa_erp_heartbeat_agent_run: { Args: { p_run_id: string; p_worker: string; p_runtime_run_id?: string; p_lease_seconds?: number }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"] };
       pwa_erp_import_begin_batch: { Args: { p_scenario_id: string; p_file_name: string; p_file_sha256: string; p_sheet_name: string; p_header: Json; p_expected_rows: number }; Returns: Json };
@@ -2236,6 +2268,8 @@ export type Database = {
       pwa_erp_import_set_category: { Args: { p_scenario_id: string; p_rubro: string; p_kind: string; p_category_id?: string }; Returns: Json };
       pwa_erp_import_stage_rows: { Args: { p_batch_id: string; p_rows: Json }; Returns: Json };
       pwa_erp_mark_rfq_sent_simulated: { Args: { p_rfq_id: string; p_expected_version: number; p_sent_at?: string }; Returns: Database["public"]["Tables"]["pwa_erp_rfqs"]["Row"] };
+      pwa_erp_mark_run_dispatch_failed: { Args: { p_run_id: string; p_error: string }; Returns: undefined };
+      pwa_erp_mark_run_dispatched: { Args: { p_run_id: string; p_runtime_run_id: string }; Returns: undefined };
       pwa_erp_preview_comparison: { Args: { p_rfq_id: string }; Returns: Json };
       pwa_erp_publish_mail_drafts: { Args: { p_run_id: string; p_worker: string; p_drafts: Json }; Returns: Json };
       pwa_erp_publish_purchase_plan: { Args: { p_run_id: string; p_worker: string; p_plan: Json }; Returns: Json };
@@ -2246,12 +2280,15 @@ export type Database = {
       pwa_erp_release_expired_reservations: { Args: { p_scenario_id: string }; Returns: number };
       pwa_erp_reopen_rfq: { Args: { p_rfq_id: string; p_expected_version: number; p_reason: string }; Returns: Database["public"]["Tables"]["pwa_erp_rfqs"]["Row"] };
       pwa_erp_request_follow_up: { Args: { p_scenario_id: string; p_supplier_id: string }; Returns: Json };
+      pwa_erp_request_follow_up_selection: { Args: { p_scenario_id: string; p_supplier_id: string; p_po_line_ids: string[]; p_new_revision?: boolean }; Returns: Json };
       pwa_erp_request_purchase_plan: { Args: { p_scenario_id: string; p_filters: Json; p_idempotency_key: string }; Returns: Json };
       pwa_erp_request_rfq_drafts: { Args: { p_rfq_id: string; p_expected_version: number }; Returns: Json };
       pwa_erp_reset_seed_scenario: { Args: { p_scenario_id: string; p_demo_date?: string }; Returns: Json };
       pwa_erp_retry_agent_run: { Args: { p_run_id: string }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"] };
       pwa_erp_review_sourcing_candidate: { Args: { p_candidate_id: string; p_expected_version: number; p_decision: string; p_note: string }; Returns: Database["public"]["Tables"]["pwa_erp_sourcing_candidates"]["Row"] };
       pwa_erp_revise_requisition_line: { Args: { p_line_id: string; p_expected_version: number; p_changes: Json; p_reason: string }; Returns: Json };
+      pwa_erp_run_status: { Args: { p_run_id: string }; Returns: Json };
+      pwa_erp_runs_needing_dispatch: { Args: { p_scenario_id: string; p_stale_seconds?: number; p_limit?: number }; Returns: Database["public"]["Tables"]["pwa_erp_agent_runs"]["Row"][] };
       pwa_erp_seed_demo_scenario: { Args: { p_demo_date?: string; p_code?: string; p_reset?: boolean }; Returns: Json };
       pwa_erp_set_comparison_comment: { Args: { p_comparison_id: string; p_run_id: string; p_worker: string; p_comment: string }; Returns: Database["public"]["Tables"]["pwa_erp_comparisons"]["Row"] };
       pwa_erp_set_scenario_clock: { Args: { p_scenario_id: string; p_mode: string; p_business_at?: string; p_expected_version?: number }; Returns: Database["public"]["Tables"]["pwa_erp_scenarios"]["Row"] };

@@ -1,0 +1,100 @@
+# Prácticas de 20 minutos (guía del docente)
+
+Cada práctica: **3 min contexto · 7 min ejecución · 6 min revisión · 4 min discusión**. Solo el docente opera la app; la clase mira y decide.
+
+Antes de cada clase:
+- `/configuracion` → "Cargar / seleccionar demo DEMO-COMPRAS". Si el escenario ya se usó, "Reiniciar escenario" (escribiendo el código). El reinicio borra solo los datos de ese escenario semilla; **no** toca Gmail (informa cuántos borradores quedaron allá) ni escenarios importados.
+- Encabezado: verificar el modo de IA (**real** / **offline**) y si Gmail está conectado. En offline todo resultado se rotula "fixture/ficticio" y no hay búsqueda web.
+- El reloj de negocio del seed está congelado en la fecha de carga, 10:00 (Buenos Aires). Se puede mover en `/configuracion` → Reloj de negocio; no cambia el reloj del sistema.
+
+---
+
+## 1. Requisición técnica → proveedores reales con evidencia (modo real)
+
+**Contexto (3').** Una requisición bien especificada permite buscar proveedores reales en CABA/GBA. El agente solo puede recomendar con evidencia de páginas oficiales; no infiere emails ni ubicaciones.
+
+**Ejecución (7').**
+1. `/solicitar-compra`: un renglón técnico concreto, p. ej. "Guantes de nitrilo descartables sin polvo, talle L, espesor 0,1 mm, caja x100", cantidad 50 cajas, unidad `caja`, fecha a 15 días, lugar de entrega. Especificaciones como `clave: valor` por línea.
+2. "Enviar requisición". Aparece el progreso de la ejecución (Agente 1): búsquedas, páginas leídas, verificación. Puede tardar 1–4 min; si se cierra la pestaña, sigue en el servidor.
+
+**Revisión (6').** `/agentes/proveedores`:
+- Sección principal: candidatos con **ubicación verificada** en el territorio. Sección secundaria: el resto (zona no verificada o fuera).
+- Por renglón: compatibilidad (`cumple` / `parcial` / `sin confirmar`), web y página de producto, **contacto verificado** (solo si el email aparece en una página oficial leída) y criterios con enlace a la evidencia.
+- Abrir 1–2 enlaces de evidencia y contrastar.
+- Marcar renglones y "Aprobar renglones marcados" o "Rechazar". La aprobación es por renglón, nunca global.
+
+**Discusión (4').** ¿Qué afirmaciones quedaron "sin confirmar" y por qué? ¿Qué cambiaría en la especificación para mejorar la búsqueda? Si se revisa un renglón (`/erp/requisiciones/<id>` → "Registrar revisión"), se crea una nueva versión y los resultados anteriores quedan desactualizados.
+
+> Si falla: el error queda explicado en la ejecución (p. ej. "Falta configurar ANTHROPIC_API_KEY"). "Reintentar" no duplica nada.
+
+---
+
+## 2. Revisión de candidatos → borradores en Gmail (sin búsqueda en vivo)
+
+**Contexto (3').** De la lista corta al pedido de cotización: un correo por proveedor, revisado por una persona, que **nunca se envía automáticamente**.
+
+**Ejecución (7').**
+1. `/agentes/proveedores`: la requisición "Embalaje para muestras a clientes" tiene 2 candidatos **ficticios de seed** (sin búsqueda real). FIC-BETA cumple ambos renglones; FIC-DELTA no informa el ECT de la caja. Aprobar FIC-BETA en ambos renglones; en FIC-DELTA aprobar solo el film.
+2. `/agentes/cotizaciones` → "Crear o reutilizar RFQ" sobre esa requisición (repetirlo no duplica).
+3. "Redactar correos (Agente 2)". Con IA real, apertura y cierre son redactados; en offline, plantilla rotulada.
+
+**Revisión (6').**
+- Un correo por proveedor; cada uno incluye solo los renglones aprobados para ese proveedor. Editar asunto o cuerpo y "Guardar cambios".
+- Con Gmail conectado: "Crear borrador en Gmail" → "Abrir borradores de Gmail" para verlo allá. Si hubo un corte, "Verificar en Gmail" reconcilia por marcador sin duplicar.
+- Sin Gmail: "Marcar envío simulado". Con todos los borradores creados en Gmail (estado *borradores listos*), el docente envía desde Gmail a mano y registra "Confirmar envío manual".
+
+**Discusión (4').** ¿Qué información mínima necesita el proveedor para cotizar comparable (cantidad, unidad, base de precio, IVA, plazo, lugar)? ¿Por qué FIC-DELTA no recibe la caja?
+
+---
+
+## 3. Filtrar y aprobar una agrupación (Agente 3)
+
+**Contexto (3').** Consolidar necesidades compatibles mejora el poder de compra, pero no todo se puede juntar (especificación, unidad, destino, fecha).
+
+**Ejecución (7').**
+1. `/agentes/planificacion`: filtrar por solicitante, área o rango de fechas requeridas (p. ej. hasta 30 días).
+2. "Proponer agrupación (Agente 3)". Primero se calculan grupos técnicamente compatibles en forma determinística; la IA solo propone dentro de esos límites (lo que no respete la compatibilidad se descarta y se informa).
+
+**Revisión (6').**
+- Revisar cada grupo: necesidades incluidas, cantidades y justificación.
+- "Ajustar" una cantidad; "Aprobar plan" o "Rechazar". La aprobación reserva cantidades: dos planes no pueden reservar la misma necesidad.
+- "Convertir grupo en RFQ".
+
+**Discusión (4').** ¿Qué criterios de compatibilidad faltan? ¿Cuándo conviene **no** agrupar (urgencias, destinos distintos)?
+
+---
+
+## 4. Reclamo del saldo de una OC parcial (filtros 4/10)
+
+**Contexto (3').** Seguimiento de entregas: se reclama **solo lo pendiente**, a quien corresponde y con datos verificables.
+
+**Ejecución (7').**
+1. `/configuracion` → Reloj de negocio: adelantar 4 días (la OC de filtros de aire se comprometió para la fecha de carga + 3; con 4 de 10 recibidos queda atrasada por 6 unidades).
+2. `/agentes/entregas`, filtro "Solo atrasadas": aparecen rodamientos (atrasada, sin recepción) y filtros (saldo 6).
+3. En el bloque del proveedor de filtros (FIC-GAMMA): dejar marcado el renglón → "Generar borrador de reclamo".
+
+**Revisión (6').**
+- El correo menciona OC, renglón, pedido 10, recibido 4, **pendiente 6**, fecha comprometida y días de atraso. No reclama lo ya recibido.
+- Opcional: `/erp/ordenes-compra` → "Registrar recepción" de 6 unidades y volver a `/agentes/entregas`: el renglón desaparece; un reclamo generado antes queda desactualizado y no se publica.
+
+**Discusión (4').** ¿Qué hacer si el proveedor no responde? ¿Qué evidencia de recepción debería existir antes de reclamar?
+
+Al terminar: volver el reloj a la fecha original o reiniciar el escenario.
+
+---
+
+## 5. RFQ vencidos → comparativa con empate y oferta faltante
+
+**Contexto (3').** Comparar ofertas exige homogeneizar (IVA, base de precio, cantidades, fletes). La comparativa es numérica y determinística; la IA solo comenta.
+
+**Ejecución (7').**
+1. `/erp` (barrido automático al entrar) o `/agentes/comparativas` → "Revisar vencidos". Los tres RFQ vencidos del seed generan su comparativa; el de aceite (vence en 5 días) no.
+2. Mirar el progreso del Agente 5 (cálculo + comentario).
+
+**Revisión (6').**
+- Tornillería: **empate** en tuercas (dos proveedores con el mismo total comparable); una oferta con precio total bruto convertida a unitario neto.
+- Cajas y film: un proveedor **no cotizó** un renglón; ofertas con **IVA desconocido** o **base desconocida** quedan sin comparar con el motivo visible.
+- Pallets: **flete prorrateado** entre renglones; una **oferta tardía** queda fuera hasta que el docente use "Registrar excepción" con justificación.
+- Comentario de IA: máximo 5 puntos, **sin ganador global**.
+
+**Discusión (4').** ¿Cómo desempatar (plazo, condición de pago, historial)? ¿Se pide aclaración al que no cotizó o se adjudica por renglón? Cierre: `/erp/ordenes-compra` → "Adjudicar y generar OC" por renglón.

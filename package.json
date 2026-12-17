@@ -10,15 +10,23 @@
     "test:db": "node --test --test-concurrency=1 tests/db/*.test.mjs",
     "db:types": "node scripts/erp/gen-types.mjs",
     "db:seed": "node scripts/erp/seed-demo.mjs",
-    "db:import": "node scripts/erp/import-cotizaciones.mjs"
+    "db:import": "node scripts/erp/import-cotizaciones.mjs",
+    "test:unit": "node --import ./tests/unit/loader.mjs --test tests/unit/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test:unit && npm run test:db"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "decimal.js": "^10.6.0",
+    "exceljs": "4.4.0",
     "next": "16.5.2",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "workflow": "5.12.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -28,7 +36,6 @@
     "embedded-postgres": "17.12.0-beta.19",
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
-    "exceljs": "^4.4.0",
     "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"

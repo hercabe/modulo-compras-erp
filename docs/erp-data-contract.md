@@ -211,7 +211,7 @@ Todas validan actor y escenario (`assert_scenario`), usan `search_path = ''`, bl
 - **Sin registro público**: desactivar "Allow new users to sign up" en Supabase Auth. Registrarse no otorga nada: el propietario solo se asigna por procedimiento administrativo.
 - Gmail: alcance `https://www.googleapis.com/auth/gmail.compose` (el mínimo que permite crear borradores; técnicamente también permitiría enviar, por eso la app **nunca** invoca `messages.send` ni `drafts.send`). El refresh token se guarda cifrado (AES-256-GCM en el servidor, clave en variable de entorno) en `pwa_erp_private.gmail_credentials`, que no tiene grants ni políticas.
 
-## 7. Contrato de `agent_runs` (para el prompt 2)
+## 7. Contrato de `agent_runs`
 
 Agentes: `sourcing` (búsqueda de proveedores reales CABA/GBA), `purchase_planning`, `rfq_drafting`, `comparison`, `delivery_follow_up`.
 
@@ -281,3 +281,41 @@ Reglas:
 ## 10. Tipos TypeScript
 
 `src/lib/erp/database.types.ts` se **genera** con `npm run db:types` introspectando el esquema que producen las migraciones en PostgreSQL 17 local (no contra la base remota). Compatible con `createClient<Database>()`. Cuando el proyecto esté enlazado, puede contrastarse con `npx supabase gen types typescript --project-id <ref> --schema public`. Estados y payloads de agentes: `src/lib/erp/contracts.ts`. Dinero: `src/lib/erp/money.ts`.
+
+## 11. Runtime de la app (migración `20261217120100_pwa_erp_runtime`)
+
+Agrega, sin borrar nada:
+
+| Objeto | Qué hace |
+|---|---|
+| `agent_runs.dispatch_status` (`pending`/`dispatched`/`failed`), `dispatched_at`, `dispatch_attempts`, `dispatch_error` | Outbox: la ejecución se registra en la transacción de negocio y el servidor la despacha después. |
+| `pwa_erp_mark_run_dispatched`, `pwa_erp_mark_run_dispatch_failed` | Resultado del despacho (solo service role). |
+| `pwa_erp_runs_needing_dispatch(scenario, limit)` | Ejecuciones `queued` sin despachar, con despacho fallido o con lease vencido: las redespacha el barrido. |
+| `pwa_erp_claim_agent_run_by_id(run, worker, lease)` | Claim de **una** ejecución concreta (el workflow recibe el `run_id`). Respeta concurrencia/hora; si hay que esperar devuelve un motivo que el workflow trata como "reintentar luego". Dos despachos del mismo run → un solo trabajador. |
+| `pwa_erp_run_status(run)` | Estado mínimo para que un paso decida no actuar. |
+| `pwa_erp_request_follow_up_selection(supplier, po_line_ids[], new_revision)` | Reclamo de entregas sobre los renglones elegidos (solo saldo pendiente); el snapshot se revalida al publicar. |
+| `pwa_erp_gmail_save/get/delete_credentials`, `pwa_erp_gmail_status` | Credencial Gmail cifrada en `pwa_erp_private.gmail_credentials`. Guardar/leer/borrar: solo service role. `status` (conectado, email, fecha) para el docente; nunca devuelve el token. |
+| `pwa_erp_settings.sourcing_max_candidates/searches/fetches`, `territory` | Límites de búsqueda y territorio CABA/GBA (partidos y alias), editables por el docente. |
+| `pwa_erp_suppliers.website_domain` (generada) | Deduplicación de proveedores reales por dominio. |
+| Tipos de evento `runtime_dispatched`, `runtime_dispatch_failed`, `tool_call`, `warning` | Bitácora visible de cada ejecución. |
+
+Arquitectura (Next.js 16 + Vercel Workflow SDK):
+
+```
+acción del docente (server action, owner + escenario)
+  └─ RPC de negocio ──▶ agent_runs (queued, dispatch_status=pending)   [misma transacción]
+  └─ dispatchRun ──▶ start(agentRunWorkflow, [run_id]) ──▶ mark_run_dispatched
+                           │  (si falla: mark_run_dispatch_failed; lo retoma el barrido)
+agentRunWorkflow (durable; sigue aunque se cierre la pestaña)
+  claimStep (claim_by_id; si hay que esperar: sleep 30 s, máx. 20 veces)
+  └─ pasos con reintentos acotados: cada uno renueva el lease (heartbeat),
+     usa SOLO input_snapshot, publica con la RPC del agente (revalida snapshot)
+     y registra eventos. Error definitivo → failed con mensaje saneado.
+gmailDraftWorkflow: begin_gmail_draft (UI) → drafts.create con marcador (0 reintentos)
+  → confirm | fail(not_created) | uncertain → reconciliar a los 20 s y 2 min por marcador.
+Barrido (/erp al entrar, "Revisar vencidos", cron opcional):
+  ensure_due_comparisons → despachar nuevas → runs_needing_dispatch → flag_stuck_gmail_drafts(300 s)
+UI: GET /api/runs/<id> cada 2,5 s (pausa con pestaña oculta); POST dispatch/retry/cancel.
+```
+
+Herramientas del modelo: solo `web_search`/`web_fetch` (Agente 1) o ninguna (resto). El modelo nunca recibe la clave de Supabase, SQL ni capacidad de envío. Salidas validadas con Zod; afirmaciones sin evidencia en páginas leídas quedan "sin confirmar"; emails solo si aparecen textualmente en una página oficial leída. Modo `offline` explícito (`ERP_AI_MODE=offline`): fixtures rotulados, nunca como recurso silencioso ante errores.
