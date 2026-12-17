@@ -19,7 +19,7 @@ Antes de cada clase:
 
 **Revisión (6').** `/agentes/proveedores`:
 - Una sola lista de proveedores: primero los que tienen la **dirección leída en su web**; después los que tienen dirección informada por la búsqueda o sin dirección ("zona a confirmar"). Se pueden aprobar ambos: decide el docente. Los que están **fuera de zona** aparecen aparte y no se pueden aprobar.
-- Por renglón: compatibilidad (`cumple` / `parcial` / `sin confirmar`), web y página de producto, **contacto verificado** (solo si el email aparece en una página oficial leída) y criterios con enlace a la evidencia.
+- Por renglón: compatibilidad (`cumple` / `cumple parcialmente`, con qué difiere / `sin verificar`), web y página de producto, **contacto verificado** (solo si el email aparece en una página oficial leída) y criterios con enlace a la evidencia.
 - Abrir 1–2 enlaces de evidencia y contrastar.
 - Marcar renglones y "Aprobar renglones marcados" o "Rechazar". La aprobación es por renglón, nunca global.
 
@@ -27,7 +27,9 @@ Antes de cada clase:
 
 > Si falla: el error queda explicado en la ejecución (p. ej. "Falta configurar ANTHROPIC_API_KEY"). "Reintentar" no duplica nada.
 >
-> Las requisiciones de la semilla vienen sin búsqueda hecha: se inicia en `/agentes/proveedores` con "Buscar proveedores". "Buscar de nuevo" la repite sin tocar lo ya aprobado.
+> Las requisiciones de la semilla vienen sin búsqueda hecha: en `/agentes/proveedores` elegí cualquiera, en el estado que esté, y tocá "Buscar proveedores". Se puede repetir: no toca lo ya aprobado. En borradores y requisiciones ordenadas, cerradas o canceladas los resultados son solo de consulta.
+>
+> El agente no descarta proveedores por no cumplir del todo: los muestra como "cumple parcialmente" con el motivo. Si junta menos de 5, o algún renglón queda sin ninguno, hace hasta dos vueltas más ampliando los términos.
 
 ---
 

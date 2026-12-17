@@ -42,9 +42,12 @@ const PRIVATE_HOST =
 /** Solo http(s) público con nombre de dominio (sin IPs, localhost ni redes privadas). */
 export function safePublicUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
+  let text = raw.trim();
+  // "www.empresa.com.ar/contacto" (sin esquema) es una web válida: se asume https.
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(text)) text = `https://${text}`;
   let u: URL;
   try {
-    u = new URL(raw.trim());
+    u = new URL(text);
   } catch {
     return null;
   }
@@ -56,6 +59,18 @@ export function safePublicUrl(raw: string | null | undefined): string | null {
   }
   u.hash = "";
   return u.toString();
+}
+
+/** Primera web pública dentro de un texto libre: "Web: empresa.com.ar (Quilmes)", "[sitio](https://…)". */
+export function websiteIn(raw: string | null | undefined): string | null {
+  const direct = safePublicUrl(raw);
+  if (direct || !raw) return direct;
+  const found = raw.match(/https?:\/\/[^\s<>()[\]"',;]+|(?<![@\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>()[\]"',;]*)?/gi) ?? [];
+  for (const f of found) {
+    const url = safePublicUrl(f.replace(/[.:]+$/, ""));
+    if (url) return url;
+  }
+  return null;
 }
 
 export function domainOf(url: string | null | undefined): string | null {

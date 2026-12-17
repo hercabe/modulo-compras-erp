@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { verifyCandidates, offlineCandidates } from "../../src/lib/agents/sourcing.ts";
+import { needsMore, offlineCandidates, supplierKey, verifyCandidates } from "../../src/lib/agents/sourcing.ts";
 import { DEFAULT_TERRITORY } from "../../src/lib/ai/evidence.ts";
 
 const snap = {
@@ -74,4 +74,48 @@ test("dirección informada sin página leída: se conserva como 'a confirmar'; f
   assert.match(a.criteria[0].note, /a confirmar/);
   assert.equal(b.lines[0].zone_status, "out_of_scope");
   assert.equal(b.supplier.jurisdiction, "other");
+});
+
+test("el formato de la web o de los renglones no descarta proveedores", () => {
+  const webs = ["www.uno.com.ar", "dos.com.ar/contacto", "Web: https://tres.com.ar/ (Quilmes)", "[Cuatro](https://cuatro.com.ar)"];
+  const { payload, stats } = run(webs.map((website) => ({ ...base, website })));
+  assert.deepEqual(payload.candidates.map((c) => new URL(c.supplier.website).hostname), ["www.uno.com.ar", "dos.com.ar", "tres.com.ar", "cuatro.com.ar"]);
+  assert.equal(stats.noWebsite, 0);
+  // Renglón ausente o mal numerado: se conserva, a confirmar.
+  for (const lines of [[], [{ ...base.lines[0], line_no: 0 }]]) {
+    const c = run([{ ...base, lines }]).payload.candidates[0];
+    assert.equal(c.lines[0].requisition_line_id, "L1");
+    assert.equal(c.lines[0].technical_fit, "unknown");
+  }
+});
+
+test("sin web: se conserva por nombre y no se duplica; un email no es una web", () => {
+  const c = { ...base, website: "ventas@empresa.com.ar" };
+  const { payload, stats } = run([c, { ...c, company_name: "RODAMIENTOS SUR srl" }]);
+  assert.equal(payload.candidates.length, 1);
+  assert.equal(payload.candidates[0].supplier.website, null);
+  assert.equal(stats.noWebsite, 1);
+});
+
+test("cumplimiento parcial: se muestra con el motivo, no se descarta ni se oculta", () => {
+  const line = { ...base.lines[0], technical_fit: "partial", note: "Es 6205-ZZ, no 2RS." };
+  const read = run([{ ...base, lines: [line] }]).payload.candidates[0].lines[0];
+  assert.equal(read.technical_fit, "partial");
+  assert.equal(read.notes, "Cumple parcialmente: Es 6205-ZZ, no 2RS.");
+  const informed = run([{ ...base, lines: [{ ...line, evidence: null }] }]).payload.candidates[0].lines[0];
+  assert.equal(informed.technical_fit, "partial");
+  assert.match(informed.notes, /a confirmar/);
+});
+
+test("sigue buscando si hay pocos en zona o un renglón sin proveedor; excluye los ya encontrados", () => {
+  const snap2 = { ...snap, lines: [snap.lines[0], { ...snap.lines[0], id: "L2", line_no: 2 }] };
+  const many = (n, ids, zone = "verified") => ({ candidates: Array.from({ length: n }, () => ({ lines: ids.map((id) => ({ requisition_line_id: id, zone_status: zone })) })) });
+  assert.deepEqual(needsMore(snap, many(0, ["L1"])), { missingLines: [1] });
+  assert.deepEqual(needsMore(snap, many(4, ["L1"])), { missingLines: [] });
+  assert.equal(needsMore(snap, many(5, ["L1"])), null);
+  assert.deepEqual(needsMore(snap, many(9, ["L1"], "out_of_scope")), { missingLines: [1] });
+  assert.deepEqual(needsMore(snap2, many(9, ["L1"])), { missingLines: [2] });
+  const r = verifyCandidates({ snap, candidates: [base], corpus, territory: DEFAULT_TERRITORY, existingByDomain: new Map(), maxCandidates: 5,
+    exclude: new Set([supplierKey(base.website, base.company_name)]) });
+  assert.equal(r.payload.candidates.length, 0);
 });

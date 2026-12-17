@@ -41,7 +41,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <>
             <Status kind="requisition" value={req.status} />
             <Status kind="priority" value={req.priority} />
-            {!isDraft ? <LinkButton href={`/agentes/proveedores?req=${req.id}`}>Ver proveedores</LinkButton> : null}
+            <LinkButton href={`/agentes/proveedores?req=${req.id}`}>Ver proveedores</LinkButton>
           </>
         }
       />

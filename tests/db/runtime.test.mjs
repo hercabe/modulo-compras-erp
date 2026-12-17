@@ -428,11 +428,49 @@ describe("búsqueda de proveedores a pedido", () => {
     const again = await owner((c) => request(c, req.id));
     assert.equal(again.created, true, "terminada: se puede buscar de nuevo");
     assert.notEqual(again.run_id, a.run_id);
+    await owner((c) => c.query("select pwa_erp_cancel_agent_run($1, 'fin de la prueba')", [again.run_id]));
   });
 
-  test("borrador rechazado; otro usuario y anónimo sin permiso", async () => {
-    const draft = await reqBy("draft");
-    await expectError(owner((c) => request(c, draft.id)), "P0001", /no admite búsqueda/);
+  test("se busca en cualquier estado y los resultados se publican sin cambiar el estado", async () => {
+    const publish = async (req, worker) => {
+      const run = await owner((c) => request(c, req.id));
+      assert.equal(run.created, true, `${req.number}: se encola`);
+      const claim = await svc((c) => one(c, "select pwa_erp_claim_agent_run_by_id($1, $2) as r", [run.run_id, worker]));
+      assert.equal(claim.r.claimed, true, claim.r.reason);
+      const line = await owner((c) => one(c, "select id from pwa_erp_requisition_lines where requisition_id = $1 order by line_no limit 1", [req.id]));
+      const payload = { candidates: [{
+        supplier: { name: "Prueba SA", origin: "verified_real", website: "https://www.misma-empresa.com.ar/x", jurisdiction: "unknown" },
+        summary: "x", criteria: [], evidence: [], lines: [{ requisition_line_id: line.id, technical_fit: "partial", zone_status: "unverified", notes: "" }],
+      }] };
+      const pub = await svc((c) => one(c, "select pwa_erp_publish_sourcing_results($1, $2, $3::jsonb) as r", [run.run_id, worker, JSON.stringify(payload)]));
+      assert.equal(pub.r.status, "waiting_review", req.status);
+      assert.equal(pub.r.candidate_ids.length, 1);
+      const after = await owner((c) => one(c, "select status from pwa_erp_requisitions where id = $1", [req.id]));
+      assert.equal(after.status, req.status, "buscar no cambia el estado");
+    };
+    const find = (status) => owner((c) => one(c,
+      "select id, number, status, version from pwa_erp_requisitions where scenario_id = $1 and status = $2 order by number limit 1", [scenarioId, status]));
+
+    await publish(await find("ordered"), "wf:ordered");
+    const draft = await find("draft");
+    await publish(draft, "wf:draft");
+    // El borrador buscado se puede seguir editando (guardar borra y recrea renglones) y cancelar.
+    await owner((c) => c.query("delete from pwa_erp_requisition_lines where requisition_id = $1", [draft.id]));
+    const left = await owner((c) => one(c, "select count(*)::int n from pwa_erp_sourcing_candidates where requisition_id = $1", [draft.id]));
+    assert.equal(left.n, 0);
+    await expectError(owner((c) => request(c, draft.id)), "P0001", /renglones activos/);
+
+    const target = await find("in_sourcing");
+    await admin(async (c) => {
+      await c.query("select pwa_erp_private.begin_trusted_write()");
+      await c.query("update pwa_erp_requisitions set status = 'cancelled' where id = $1", [target.id]);
+    });
+    await publish(await find("cancelled"), "wf:cancelled");
+    const sup = await owner((c) => one(c, "select count(*)::int n from pwa_erp_suppliers where scenario_id = $1 and website_domain = 'misma-empresa.com.ar'", [scenarioId]));
+    assert.equal(sup.n, 1, "la misma empresa en varias búsquedas se reutiliza en vez de fallar");
+  });
+
+  test("otro usuario y anónimo sin permiso", async () => {
     const req = await reqBy("ready_for_rfq");
     await expectError(other((c) => request(c, req.id)), "42501");
     await expectError(asRole(db.pool, { role: "anon" }, (c) => request(c, req.id)), "42501");

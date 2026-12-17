@@ -10,7 +10,7 @@ export type RequisitionStatus =
 export type PurchasePlanStatus = "proposed" | "approved" | "rejected" | "superseded";
 
 export type SourcingCandidateStatus = "pending_review" | "approved" | "rejected" | "needs_information";
-export type TechnicalFit = "compliant" | "noncompliant" | "unknown";
+export type TechnicalFit = "compliant" | "partial" | "noncompliant" | "unknown";
 export type ZoneStatus = "verified" | "unverified" | "out_of_scope";
 
 export type RfqStatus = "draft" | "drafts_ready" | "sent_simulated" | "sent_confirmed" | "closed" | "cancelled";

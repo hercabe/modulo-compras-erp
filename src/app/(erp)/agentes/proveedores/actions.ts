@@ -6,7 +6,7 @@ import { safePublicUrl } from "@/lib/ai/evidence";
 import { validEmail } from "@/lib/gmail/mime";
 import { dispatchRun } from "@/lib/runtime/dispatch";
 
-/** Inicia (o repite) la búsqueda de una requisición ya enviada. Si hay una en curso, se reutiliza. */
+/** Inicia (o repite) la búsqueda de cualquier requisición, sea cual sea su estado. Si hay una en curso, se reutiliza. */
 export const requestSourcing: FormAction = async (_p, form) =>
   ownerAction(async ({ owner }) => {
     const { data, error } = await owner.db.rpc("pwa_erp_request_sourcing", { p_requisition_id: str(form, "requisition_id") });
@@ -15,7 +15,7 @@ export const requestSourcing: FormAction = async (_p, form) =>
     // Si el despacho falla, la ejecución queda en cola y su progreso muestra el motivo.
     if (res.created) await dispatchRun(res.run_id, owner.db);
     refresh();
-    return ok(res.created ? `Búsqueda de proveedores de ${res.number} registrada.` : `${res.number} ya tiene una búsqueda en curso.`);
+    return ok(res.created ? `Búsqueda de proveedores de ${res.number} iniciada. Los resultados aparecen solos, en 2 a 3 minutos.` : `${res.number} ya tiene una búsqueda en curso.`);
   });
 
 /** Aprobación humana por proveedor y renglón (el agente nunca aprueba). */

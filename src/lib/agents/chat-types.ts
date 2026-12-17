@@ -10,6 +10,7 @@ export const AGENT_KEYS: AgentKey[] = ["proveedores", "cotizaciones", "planifica
  * a validar sesión, versiones y reglas de negocio).
  */
 export type ProposalKind =
+  | "request_sourcing"
   | "approve_candidate"
   | "review_candidate"
   | "create_rfq_from_requisition"

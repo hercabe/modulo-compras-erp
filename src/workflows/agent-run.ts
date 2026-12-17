@@ -4,18 +4,18 @@ import type { Json } from "@/lib/erp/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env, MissingConfigError } from "@/lib/env";
 import { AI_PROVIDER, aiModel, isRetryableAiError, researchTurn, AiRefusalError } from "@/lib/ai/claude";
-import { parseTerritory } from "@/lib/ai/evidence";
+import { parseTerritory, websiteIn } from "@/lib/ai/evidence";
 import {
   claimRun, completeRun, contextOf, event, heartbeat, isLostLease, runStatus, workerId, type RunContext,
 } from "@/lib/runtime/worker";
 import {
-  SOURCING_PROMPT_VERSION, SOURCING_SYSTEM, corpusFromTranscript, extractCandidates, offlineCandidates,
-  researchMessages, verifyCandidates, type RequisitionSnapshot,
+  MAX_EXTRA_ROUNDS, SOURCING_PROMPT_VERSION, SOURCING_SYSTEM, corpusFromTranscript, extractCandidates, needsMore,
+  offlineCandidates, researchMessages, supplierKey, verifyCandidates, type RequisitionSnapshot,
 } from "@/lib/agents/sourcing";
 import { PLANNING_PROMPT_VERSION, prepareNeeds, proposePlanOffline, proposePlanWithAi, type ItemCategories, type PlanningCategory, type PlanningExtra, type PlanningLine } from "@/lib/agents/planning";
 import { MAIL_PROMPT_VERSION, draftFollowUp, draftRfqEmails, type FollowUpLine } from "@/lib/agents/mail";
 import { COMPARISON_PROMPT_VERSION, commentOffline, commentWithAi, type ComparisonRow } from "@/lib/agents/comparison";
-import type { AgentName } from "@/lib/erp/contracts";
+import type { AgentName, SourcingResultsPayload } from "@/lib/erp/contracts";
 
 // =============================================================================
 // Workflow durable de una ejecución de agente (Workflow SDK).
@@ -28,6 +28,8 @@ import type { AgentName } from "@/lib/erp/contracts";
 // =============================================================================
 
 type ResearchTurn = { messages: Anthropic.MessageParam[]; containerId: string | null; done: boolean };
+/** Proveedores acumulados entre vueltas; "more" indica qué falta (null = alcanza). */
+type Found = { payload: SourcingResultsPayload; known: Array<{ key: string; name: string }>; more: { missingLines: number[] } | null };
 type StepResult<T = undefined> = { ok: true; data: T } | { ok: false; stop: true; reason: string };
 const LEASE_SECONDS = 600;
 
@@ -49,18 +51,25 @@ export async function agentRunWorkflow(runId: string) {
           await sourcingOfflineStep(runId, worker);
           break;
         }
-        let transcript: Anthropic.MessageParam[] = [];
-        let containerId: string | null = null;
-        for (let turn = 0; turn < 4; turn++) {
-          const t: StepResult<ResearchTurn> = await sourcingResearchTurnStep(runId, worker, transcript, containerId, turn);
-          if (!t.ok) return { runId, outcome: t.reason };
-          transcript = t.data.messages;
-          containerId = t.data.containerId;
-          if (t.data.done) break;
+        // Vuelta 0 + vueltas extra mientras haya pocos proveedores o renglones sin ninguno.
+        // Una vuelta extra que falla no hace perder lo ya encontrado.
+        let found: Found = { payload: { candidates: [] }, known: [], more: null };
+        for (let round = 0; round <= MAX_EXTRA_ROUNDS; round++) {
+          let transcript: Anthropic.MessageParam[] = [];
+          let containerId: string | null = null;
+          for (let turn = 0; turn < 4; turn++) {
+            const t: StepResult<ResearchTurn> = await sourcingResearchTurnStep(runId, worker, transcript, containerId, turn, round, found);
+            if (!t.ok) return { runId, outcome: t.reason };
+            transcript = t.data.messages;
+            containerId = t.data.containerId;
+            if (t.data.done) break;
+          }
+          const ex: StepResult<Found> = await sourcingExtractStep(runId, worker, transcript, round, found);
+          if (!ex.ok) return { runId, outcome: ex.reason };
+          found = ex.data;
+          if (!found.more) break;
         }
-        const ex = await sourcingExtractStep(runId, worker, transcript);
-        if (!ex.ok) return { runId, outcome: ex.reason };
-        await sourcingPublishStep(runId, worker, ex.data);
+        await sourcingPublishStep(runId, worker, found.payload as unknown as Record<string, unknown>);
         break;
       }
       case "purchase_planning":
@@ -131,6 +140,9 @@ async function handle(runId: string, worker: string, step: string, err: unknown)
 
 /** Texto legible de un error (los de Supabase/PostgREST son objetos planos, no Error). */
 function errorText(err: unknown): string {
+  if (/credit balance is too low/i.test(String((err as { message?: unknown } | null)?.message ?? ""))) {
+    return "La cuenta de Anthropic no tiene saldo: cargá crédito en console.anthropic.com → Billing y tocá «Reintentar».";
+  }
   if (err instanceof Error) return err.message;
   if (err && typeof err === "object") {
     const e = err as { message?: unknown; details?: unknown; code?: unknown };
@@ -167,6 +179,7 @@ async function sourcingSettings(scenarioId: string) {
 
 async function sourcingResearchTurnStep(
   runId: string, worker: string, transcript: Anthropic.MessageParam[], containerId: string | null, turn: number,
+  round: number, found: Found,
 ): Promise<StepResult<ResearchTurn>> {
   "use step";
   const ctx = await begin(runId, worker);
@@ -174,10 +187,13 @@ async function sourcingResearchTurnStep(
   try {
     const cfg = await sourcingSettings(ctx.scenarioId);
     const snap = ctx.snapshot as unknown as RequisitionSnapshot;
-    const messages = transcript.length ? transcript : researchMessages(snap, cfg.territory, cfg.maxCandidates);
+    const messages = transcript.length ? transcript : researchMessages(snap, cfg.territory, cfg.maxCandidates,
+      round > 0 ? { known: found.known.map((k) => k.name), missingLines: found.more?.missingLines ?? [] } : undefined);
     if (turn === 0) {
       await event(runId, worker, "step_started", "research",
-        `Búsqueda web de hasta ${cfg.maxCandidates} proveedores (máx. ${cfg.maxSearches} búsquedas y ${cfg.maxFetches} lecturas)`,
+        round > 0
+          ? `Sigue buscando (vuelta ${round + 1}): hay ${found.payload.candidates.length} proveedores${found.more?.missingLines.length ? `; faltan para el renglón ${found.more.missingLines.join(", ")}` : ""}. Se amplían los términos`
+          : `Búsqueda web de hasta ${cfg.maxCandidates} proveedores (máx. ${cfg.maxSearches} búsquedas y ${cfg.maxFetches} lecturas)`,
         { prompt_version: SOURCING_PROMPT_VERSION });
     }
     const t0 = Date.now();
@@ -193,15 +209,22 @@ async function sourcingResearchTurnStep(
       Date.now() - t0).catch(() => undefined); // la bitácora nunca debe hacer perder la investigación
     return { ok: true, data: { messages: next, containerId: res.containerId, done: res.stopReason !== "pause_turn" } };
   } catch (err) {
+    if (round > 0 && !isLostLease(err)) {
+      await event(runId, worker, "warning", "research", `No se pudo completar la vuelta ${round + 1}: ${errorText(err).slice(0, 200)}`).catch(() => undefined);
+      return { ok: true, data: { messages: transcript, containerId, done: true } };
+    }
     return handle(runId, worker, "research", err);
   }
 }
 sourcingResearchTurnStep.maxRetries = 1;
 
-async function sourcingExtractStep(runId: string, worker: string, transcript: Anthropic.MessageParam[]) {
+async function sourcingExtractStep(
+  runId: string, worker: string, transcript: Anthropic.MessageParam[], round: number, found: Found,
+): Promise<StepResult<Found>> {
   "use step";
   const ctx = await begin(runId, worker);
   if (!ctx) return { ok: false as const, stop: true as const, reason: "lease_lost" };
+  if (round > 0 && !transcript.length) return { ok: true, data: { ...found, more: null } }; // la vuelta extra falló
   try {
     const cfg = await sourcingSettings(ctx.scenarioId);
     const snap = ctx.snapshot as unknown as RequisitionSnapshot;
@@ -209,20 +232,33 @@ async function sourcingExtractStep(runId: string, worker: string, transcript: An
     if (corpus.fetched.length === 0) {
       await event(runId, worker, "warning", "extract", "No se leyó ninguna página: no hay evidencia para recomendar proveedores").catch(() => undefined);
     }
+    await event(runId, worker, "step_started", "extract",
+      `Analizando ${corpus.fetched.length} páginas y verificando los datos de cada proveedor (puede tardar un minuto)`).catch(() => undefined);
     const t0 = Date.now();
     const ex = await extractCandidates(snap, corpus, notes, cfg.maxCandidates);
     const db = createAdminClient();
-    const { data: existing } = await db.from("pwa_erp_suppliers").select("id, website_domain")
-      .eq("scenario_id", ctx.scenarioId).eq("origin", "verified_real").not("website_domain", "is", null);
-    const byDomain = new Map((existing ?? []).map((s) => [s.website_domain as string, s.id]));
+    const { data: existing } = await db.from("pwa_erp_suppliers").select("id, name, website")
+      .eq("scenario_id", ctx.scenarioId).eq("origin", "verified_real");
+    const byDomain = new Map((existing ?? []).map((s) => [supplierKey(s.website, s.name), s.id]));
     const { payload, stats } = verifyCandidates({
-      snap, candidates: ex.candidates, corpus, territory: cfg.territory, existingByDomain: byDomain, maxCandidates: cfg.maxCandidates,
+      snap, candidates: ex.candidates, corpus, territory: cfg.territory, existingByDomain: byDomain,
+      maxCandidates: cfg.maxCandidates, exclude: new Set(found.known.map((k) => k.key)),
     });
     await event(runId, worker, "step_finished", "verify",
       `${stats.kept} candidatos (${stats.zoneVerified} con ubicación verificada, ${stats.contactsVerified} con contacto verificado; ${stats.downgraded} afirmaciones técnicas sin evidencia quedaron pendientes)`,
       { ...stats }, Date.now() - t0);
-    return { ok: true as const, data: payload as unknown as Record<string, unknown> };
+    if (stats.noWebsite + stats.duplicates > 0) {
+      await event(runId, worker, "note", "verify",
+        `${stats.noWebsite} sin web publicada (se muestran igual); ${stats.duplicates} repetidos, unificados`).catch(() => undefined);
+    }
+    const merged: SourcingResultsPayload = { candidates: [...found.payload.candidates, ...payload.candidates] };
+    const known = [...found.known, ...ex.candidates.map((c) => ({ key: supplierKey(websiteIn(c.website), c.company_name), name: c.company_name }))];
+    return { ok: true, data: { payload: merged, known, more: needsMore(snap, merged) } };
   } catch (err) {
+    if (round > 0 && !isLostLease(err)) {
+      await event(runId, worker, "warning", "extract", `No se pudo analizar la vuelta ${round + 1}: ${errorText(err).slice(0, 200)}`).catch(() => undefined);
+      return { ok: true, data: { ...found, more: null } };
+    }
     return handle(runId, worker, "extract", err);
   }
 }

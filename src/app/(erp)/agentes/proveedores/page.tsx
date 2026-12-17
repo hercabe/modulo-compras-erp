@@ -3,12 +3,14 @@ import Link from "next/link";
 import { pageContext } from "@/lib/erp/context";
 import { fmtDate } from "@/lib/format";
 import type { Tables } from "@/lib/erp/database.types";
-import { Badge, Card, Empty, ExtLink, FixtureTag, LinkButton, Notice, PageHeader, Status, Table, Td, btnClass, inputClass } from "@/components/ui";
+import { Badge, Card, Empty, ExtLink, FixtureTag, LinkButton, Notice, PageHeader, Status, Table, Td, inputClass } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { RunProgress } from "@/components/run-progress";
 import { Dynamic } from "@/components/page-shell";
 import { AgentChat } from "@/components/agent-chat";
+import { label } from "@/lib/erp/labels";
 import { addContact, approveCandidate, requestSourcing, reviewCandidate } from "./actions";
+import { RequisitionPicker } from "./requisition-picker";
 
 export const metadata: Metadata = { title: "Agente 1 · Proveedores" };
 
@@ -21,7 +23,10 @@ type RLine = Tables<"pwa_erp_requisition_lines">;
 
 const CRITERION: Record<string, string> = { existence: "Existencia", zone: "Ubicación", technical: "Producto", contact: "Contacto", commercial: "Comercial", other: "Otro" };
 
-function CandidateRows({ c, sup, lines, ev, contacts, rlines }: { c: Cand; sup: Sup; lines: CLine[]; ev: Ev[]; contacts: Contact[]; rlines: Map<string, RLine> }) {
+/** Estados en los que aprobar un proveedor tiene efecto (habilita el RFQ). Buscar se puede siempre. */
+const APPROVABLE_STATUS = ["submitted", "in_sourcing", "ready_for_rfq", "partially_ordered"];
+
+function CandidateRows({ c, sup, lines, ev, contacts, rlines, canApprove }: { canApprove: boolean; c: Cand; sup: Sup; lines: CLine[]; ev: Ev[]; contacts: Contact[]; rlines: Map<string, RLine> }) {
   const isFixture = sup.origin === "fictional_demo" || (c.summary ?? "").startsWith("[FIXTURE");
   const primary = contacts.find((x) => x.is_primary && x.active) ?? contacts.find((x) => x.active);
   const zone = lines.some((l) => l.zone_status === "verified") ? "verified" : lines.some((l) => l.zone_status === "out_of_scope") ? "out_of_scope" : "unverified";
@@ -104,7 +109,9 @@ function CandidateRows({ c, sup, lines, ev, contacts, rlines }: { c: Cand; sup: 
         <tr className="bg-slate-50/60">
           <Td colSpan={7}>
             <div className="flex flex-wrap items-start gap-6">
-              {approvable.length ? (
+              {!canApprove ? (
+                <span className="text-xs text-slate-600">Solo consulta: por el estado de la requisición, no se aprueban proveedores.</span>
+              ) : approvable.length ? (
                 <ActionForm action={approveCandidate} hidden={{ candidate_id: c.id, version: c.version }} submitLabel="Aprobar renglones marcados" variant="primary" small className="flex flex-wrap items-center gap-2 text-xs">
                   {approvable.map((l) => (
                     <label key={l.id} className="flex items-center gap-1">
@@ -140,11 +147,10 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
     .from("pwa_erp_requisitions")
     .select("id, number, status, destination, requirements_version")
     .eq("scenario_id", scenario.id)
-    .in("status", ["submitted", "in_sourcing", "ready_for_rfq", "partially_ordered"])
-    .order("submitted_at", { ascending: false })
-    .limit(100);
+    .order("submitted_at", { ascending: false, nullsFirst: false })
+    .limit(500);
   if (!reqs?.length) {
-    return <Empty action={<LinkButton href="/solicitar-compra" variant="primary">Nueva requisición</LinkButton>}>No hay requisiciones enviadas. Al enviar una se inicia la búsqueda automáticamente.</Empty>;
+    return <Empty action={<LinkButton href="/solicitar-compra" variant="primary">Nueva requisición</LinkButton>}>No hay requisiciones. Al enviar una se inicia la búsqueda automáticamente.</Empty>;
   }
   const req = reqs.find((r) => r.id === sp.req) ?? reqs[0];
   const [{ data: rlines }, { data: runs }, { data: cands }] = await Promise.all([
@@ -174,28 +180,31 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
   const rfqHref = `/agentes/cotizaciones?req=${req.id}`;
   const readyForRfq = req.status === "ready_for_rfq" || (activeLines.length > 0 && approvedCount === activeLines.length);
   const searching = run?.status === "queued" || run?.status === "running";
+  const canApprove = APPROVABLE_STATUS.includes(req.status);
   const head =["Empresa", "Ubicación", "Ítems", "Compatibilidad", "Web y producto", "Contacto verificado", "Criterios y evidencia"];
   const rows = (list: Cand[]) =>
     list.map((c) => {
       const sup = supMap.get(c.supplier_id);
       if (!sup) return null;
-      return <CandidateRows key={c.id} c={c} sup={sup} lines={group(c)} ev={(evs ?? []).filter((e) => e.candidate_id === c.id)} contacts={(contacts ?? []).filter((x) => x.supplier_id === sup.id)} rlines={rmap} />;
+      return <CandidateRows key={c.id} c={c} sup={sup} lines={group(c)} ev={(evs ?? []).filter((e) => e.candidate_id === c.id)} contacts={(contacts ?? []).filter((x) => x.supplier_id === sup.id)} rlines={rmap} canApprove={canApprove} />;
     });
 
   return (
     <>
       <Card>
-        <form className="flex flex-wrap items-end gap-2 text-sm">
-          <label>
-            <span className="block text-xs text-slate-600">Requisición</span>
-            <select name="req" defaultValue={req.id} className={`${inputClass} w-96`}>
-              {reqs.map((r) => <option key={r.id} value={r.id}>{r.number} · {r.destination} ({r.status})</option>)}
-            </select>
-          </label>
-          <button className={btnClass("secondary")} type="submit">Ver</button>
-          <Link className="self-center text-xs underline" href={`/erp/requisiciones/${req.id}`}>Detalle de la requisición</Link>
-          <Link className="self-center text-xs underline" href={rfqHref}>Ir al RFQ (Agente 2) →</Link>
-        </form>
+        <ActionForm
+          key={req.id} action={requestSourcing} variant="primary" className="flex flex-wrap items-end gap-2 text-sm"
+          submitLabel="Buscar proveedores" pendingLabel="Iniciando búsqueda…"
+        >
+          <RequisitionPicker
+            current={req.id}
+            options={reqs.map((r) => ({ id: r.id, text: `${r.number} · ${r.destination} (${label("requisition", r.status).text})` }))}
+          />
+        </ActionForm>
+        <div className="mt-2 flex flex-wrap gap-4 text-xs">
+          <Link className="underline" href={`/erp/requisiciones/${req.id}`}>Detalle de la requisición</Link>
+          <Link className="underline" href={rfqHref}>Ir al RFQ (Agente 2) →</Link>
+        </div>
         <p className="mt-3 text-xs text-slate-600">
           Renglones: {(rlines ?? []).filter((l) => l.status === "active").map((l) => `#${l.line_no} ${l.description.slice(0, 40)}`).join(" · ")}
         </p>
@@ -207,15 +216,9 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
       ) : (
         <Notice tone="amber">Esta requisición todavía no tiene búsquedas. Iniciala con «Buscar proveedores».</Notice>
       )}
-      {searching ? null : (
-        <ActionForm
-          key={req.id} action={requestSourcing} hidden={{ requisition_id: req.id }} variant={run ? "secondary" : "primary"}
-          submitLabel={run ? "Buscar de nuevo" : "Buscar proveedores"} pendingLabel="Iniciando búsqueda…"
-        />
-      )}
       <Card title={`Proveedores encontrados · ${primary.length}`}>
         <p className="mb-2 text-xs text-slate-600">Primero los que tienen la dirección leída en su web; después los que tienen datos a confirmar. Revisá la web antes de aprobar.</p>
-        {primary.length ? <Table head={head} dense>{rows(primary)}</Table> : <Empty>Sin candidatos todavía.</Empty>}
+        {primary.length ? <Table head={head} dense>{rows(primary)}</Table> : <Empty>{searching ? "Buscando… los proveedores aparecen acá al terminar." : run?.status === "waiting_review" || run?.status === "succeeded" ? "La última búsqueda no dejó proveedores para mostrar. Tocá «Buscar proveedores» para repetirla." : "Sin candidatos todavía."}</Empty>}
       </Card>
       {secondary.length ? (
         <Card title={`Fuera de zona · ${secondary.length}`}>
@@ -226,7 +229,9 @@ async function Content({ searchParams }: { searchParams: Promise<{ req?: string 
       <Card title="Siguiente paso · Pedido de cotización">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p className="text-slate-700">
-            {readyForRfq
+            {!canApprove
+              ? `${req.number} está en estado «${label("requisition", req.status).text}»: la búsqueda es solo de consulta y no habilita un RFQ nuevo.`
+              : readyForRfq
               ? `Renglones con proveedor aprobado: ${approvedCount} de ${activeLines.length}. Ya podés crear el RFQ de ${req.number} y redactar los correos en borrador.`
               : `Renglones con proveedor aprobado: ${approvedCount} de ${activeLines.length}. Para crear el RFQ todos los renglones necesitan al menos un proveedor aprobado.`}
           </p>

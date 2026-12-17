@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { ActionResult } from "@/lib/erp/errors";
 import type { ActionData, FormAction } from "@/lib/erp/action";
 import type { AgentKey, ChatMessage, ChatResponse, Proposal, ProposalKind } from "@/lib/agents/chat-types";
-import { approveCandidate, reviewCandidate } from "@/app/(erp)/agentes/proveedores/actions";
+import { approveCandidate, requestSourcing, reviewCandidate } from "@/app/(erp)/agentes/proveedores/actions";
 import { createRfqFromRequisition, markSentSimulated, requestDrafts, syncInvitations } from "@/app/(erp)/agentes/cotizaciones/actions";
 import { approvePlan, rejectPlan, requestPlan } from "@/app/(erp)/agentes/planificacion/actions";
 import { requestFollowUp } from "@/app/(erp)/agentes/entregas/actions";
@@ -15,6 +15,7 @@ import { btnClass, inputClass } from "./ui";
 
 // Cada propuesta del chat se confirma con la MISMA Server Action del botón de la página.
 const ACTIONS: Record<ProposalKind, FormAction> = {
+  request_sourcing: requestSourcing,
   approve_candidate: approveCandidate,
   review_candidate: reviewCandidate,
   create_rfq_from_requisition: createRfqFromRequisition,

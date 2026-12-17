@@ -399,6 +399,23 @@ const TOOLS: ToolDef[] = [
   // ------------------------------------------------------------ propuestas (no escriben)
   {
     def: {
+      name: "proponer_buscar_proveedores",
+      description: "Prepara una BÚSQUEDA WEB de proveedores (Agente 1) para una requisición, en cualquier estado. Usala si piden buscar proveedores o si la requisición no tiene candidatos. El docente confirma; tarda 2 a 3 minutos.",
+      input_schema: obj({ requisicion: S("Número de requisición.") }, ["requisicion"]),
+    },
+    run: async (ctx, i) => {
+      const r = await findRequisition(ctx, String(i.requisicion));
+      ctx.proposals.push({
+        kind: "request_sourcing",
+        title: `Buscar proveedores para ${r.number}`,
+        detail: "El Agente 1 busca en la web proveedores de CABA y el conurbano. Tarda 2 a 3 minutos. No cambia los proveedores ya aprobados.",
+        fields: { requisition_id: r.id },
+      });
+      return { propuesta: "lista para confirmar", enlace: `/agentes/proveedores?req=${r.id}` };
+    },
+  },
+  {
+    def: {
       name: "proponer_aprobar_proveedor",
       description: "Prepara la APROBACIÓN de un proveedor candidato para renglones de una requisición (Agente 1). No aprueba: el docente confirma con un botón.",
       input_schema: obj({
@@ -410,6 +427,7 @@ const TOOLS: ToolDef[] = [
     },
     run: async (ctx, i) => {
       const r = await findRequisition(ctx, String(i.requisicion));
+      if (!PENDING_REQ.includes(r.status)) throw new ToolError(`${r.number} está en estado ${r.status}: se pueden buscar y consultar proveedores, pero no aprobarlos.`);
       const { data: cands } = await ctx.db.from("pwa_erp_sourcing_candidates").select("id, supplier_id, version, status").eq("requisition_id", r.id).eq("is_current", true);
       const sups = await suppliersByIds(ctx, (cands ?? []).map((c) => c.supplier_id));
       const s = pickByName([...sups.values()], String(i.proveedor), "proveedor candidato");
@@ -635,7 +653,7 @@ const TOOL_MAP = new Map(TOOLS.map((t) => [t.def.name, t]));
 // ---------------------------------------------------------------- prompt
 
 const FOCUS: Record<AgentKey, string> = {
-  proveedores: "Estás en la página del Agente 1 · Búsqueda de proveedores: requisiciones pendientes, proveedores candidatos por renglón, aprobación o rechazo de candidatos.",
+  proveedores: "Estás en la página del Agente 1 · Búsqueda de proveedores: buscar proveedores en la web para cualquier requisición sin importar su estado, ver candidatos por renglón, aprobar o rechazar candidatos.",
   cotizaciones: "Estás en la página del Agente 2 · Pedidos de cotización (RFQ): crear el RFQ de una requisición lista, actualizar invitados, redactar un correo por proveedor, marcar envío simulado.",
   planificacion: "Estás en la página del Agente 3 · Planificación: agrupar necesidades disponibles por rubro de compra (artículos que suele vender un mismo proveedor) en planes de compra, aprobar o rechazar planes. La agrupación no depende de proveedores aprobados; al convertir un grupo en RFQ se invita a los aprobados en el Agente 1 para alguna necesidad del grupo.",
   entregas: "Estás en la página del Agente 4 · Seguimiento de entregas: renglones de OC con saldo pendiente o atrasados y reclamos por proveedor.",

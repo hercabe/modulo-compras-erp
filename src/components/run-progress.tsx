@@ -119,6 +119,12 @@ export function RunProgress({ runId, initial }: { runId: string; initial?: RunVi
           ))}
         </ol>
       ) : null}
+      {run.agent === "sourcing" && run.status === "running" ? (
+        <p className="mt-2 text-slate-600">La búsqueda en la web tarda entre 2 y 3 minutos (más si encuentra pocos y sigue buscando). Los proveedores aparecen solos al terminar; podés cerrar esta pestaña.</p>
+      ) : null}
+      {run.status === "queued" && run.dispatch_status === "dispatched" ? (
+        <p className="mt-2 text-slate-600">En espera de turno: si hay otras ejecuciones en curso, arranca sola cuando terminen.</p>
+      ) : null}
       {failedDispatch && run.dispatch_error ? (
         <p className="mt-2 text-amber-800">No se pudo iniciar en el runtime: {run.dispatch_error}</p>
       ) : null}
